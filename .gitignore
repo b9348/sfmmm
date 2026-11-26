@@ -63,3 +63,7 @@ scripts/vendor/*/browse/
 scripts/vendor/*/downloads/
 scripts/vendor/*/download/
 scripts/vendor/*/logs/
+
+# 1.1 Worker 与本地产物（1.2 云分支不使用）
+file-worker/
+$out/
