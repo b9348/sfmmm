@@ -235,6 +235,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   // lang→taskId 映射：那样离开页面就全丢，回来只能靠"重新点按钮"才显示进度。
   // installByLang / archiveByLang 按 lang_code 索引，与本页文件行的粒度一致。
   const downloadCenter = useDownloadCenter()
+  const { removeTask } = downloadCenter
   const subscribeProgress = downloadCenter.installByLang(mod.mod_key)
   const archiveProgress = downloadCenter.archiveByLang(mod.mod_key)
   // 仅下载：同 handleInstall，只留"文件已存在"这类不产生任务的一次性提示
@@ -739,10 +740,13 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
     setArchiveInfo(null)
     try {
       await invoke('db_cancel_archive_download', { task_id: task.taskId, path: task.path || '' })
+      // 与浮条的 cancelTask 保持一致：文件已删，done 记录不再成立，
+      // 必须同步摘掉，否则详情页会继续显示"已下载 + 打开目录/删除文件"（点了没反应）。
+      if (task.status === 'done') removeTask('archive', task.taskId)
     } catch (e) {
       setArchiveInfo({ text: localizeError(t, e?.message || String(e)), tone: 'error' })
     }
-  }, [t])
+  }, [t, removeTask])
 
   // 安装任务终态统一处理：done 时重查 SQLite 刷已安装态（打开目录按钮、版本号等），
   // failed 时把原因抬到页面级 NoticeBar。与切屏回来走同一套逻辑。

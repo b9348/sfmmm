@@ -209,6 +209,7 @@ export function DownloadCenterProvider({ children }) {
   const value = useMemo(() => ({
     tasks,
     cancelTask,
+    removeTask,
     // 安装：只暴露运行中的任务。按钮的 disabled 直接依赖"有没有进度"，
     // 若把终态也放进来，按钮在完成/失败后会永久置灰，用户无法重装。
     installByLang: (modKey) => {
