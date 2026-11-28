@@ -10,7 +10,7 @@ import {
 import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { FileRow, DownloadProgress } from '../../../components'
 import { cdnUrl } from '../../../services/cdnApi'
-import { copyText } from '../../../services/ndmApi'
+import { copyText } from '../../../services/mdmApi'
 import { localizeError } from '../../../utils/localizeError'
 import { compareSemver, normalizeManifestFiles, openDirHighlightItems } from './modFileUtils'
 import { usePlatform } from '../../../hooks/usePlatform'
