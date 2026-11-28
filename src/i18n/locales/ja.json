@@ -513,6 +513,7 @@
     "checkUpdateBtn": "更新を確認",
     "ghDownloadUpdate": "GitHub ソース",
     "quarkDownload": "夸克ネットドライブを開く",
+    "baiduDownload": "百度ネットディスクを開く",
     "ghNotReady": "GitHub ソースは v{{version}} をまだ公開していません。後でもう一度お試しください",
     "ghNoAsset": "GitHub ソースにインストーラーのアセットが見つかりません",
     "downloadUpdate": "既定のソース",

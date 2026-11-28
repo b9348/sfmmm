@@ -513,6 +513,7 @@
     "checkUpdateBtn": "Check update",
     "ghDownloadUpdate": "GitHub source",
     "quarkDownload": "Open Quark Drive",
+    "baiduDownload": "Open Baidu Netdisk",
     "ghNotReady": "GitHub source has not published v{{version}} yet, try again later",
     "ghNoAsset": "No installer asset found on GitHub source",
     "downloadUpdate": "Default source",

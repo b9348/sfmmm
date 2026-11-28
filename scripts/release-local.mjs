@@ -1,6 +1,6 @@
 /**
  * 本地发版（替代 GitHub Actions 的 release.yml）：
- *   比对版本 → 构建 NSIS 安装包 → 上传图床 → 发布 latest.json → 同步夸克网盘 → 更新云端 version_config（HK 服务端 + 源库） → 清理旧包
+ *   比对版本 → 构建 NSIS 安装包 → 上传图床 → 发布 latest.json → 更新云端 version_config（HK 服务端 + 源库） → 清理旧包
  *
  * 用法（仓库根目录）：
  *   pnpm release                       # 本地版本高于线上才发版，相等/落后直接中止
@@ -12,11 +12,7 @@
  *   pnpm release --force               # 线上版本相同时也强制重发
  *   pnpm release --force-online-unreachable  # 读不到线上清单时仍继续（危险）
  *   pnpm release --only-db             # 故障恢复：只按线上清单补更新 version_config（HK + 源库）
- *   pnpm release --only-quark          # 故障恢复：只把本地安装包补传夸克网盘
  *   pnpm release --keep-old=1          # 清理旧包时保留最近 1 个旧版本
- *   pnpm release --no-quark            # 跳过上传夸克网盘 sfmmm 目录
- *   pnpm release --only-baidu          # 故障恢复：只把本地安装包补传百度网盘
- *   pnpm release --no-baidu            # 跳过上传百度网盘
  *   pnpm release --verbose             # 子进程输出直出（同时关闭进度面板）
  *
  * 版本号由 .git/hooks/pre-commit 每次提交自动 +1，本脚本不做 bump：
@@ -27,14 +23,7 @@
  * （HEAD、工作区是否干净、.env 哈希，由 pnpm tauri build 写入，见 build-meta.mjs）；
  * 包名里的版本号只能证明它「声称」是哪个版本，证明不了它是用当前源码编的。
  *
- * 安装包发布成功后会再传一份到夸克网盘根目录的 sfmmm 文件夹（备用下载渠道），
- * 走内置的 scripts/vendor/quark/ 官方 CLI；第一次用需先 `pnpm quark login` 授权。
- * 百度网盘同理：免申请的官方 bdpan CLI（vendor 在 scripts/vendor/baidu/），
- * 落点「我的应用数据 > bdpan > sfmmm」（官方沙盒限制）；首次使用 pnpm baidu install +
- * pnpm baidu login（浏览器 OOB 授权）。
- *
- * 任何非清理步骤失败都会中止后续步骤（不再让镜像失败后继续写库/清理）；
- * 不需要镜像渠道时用 --no-quark / --no-baidu 显式跳过。
+ * 任何非清理步骤失败都会中止后续步骤（不再让镜像失败后继续写库/清理）。
  *
  * 配置全部取自本地文件或环境变量：
  *   src-tauri/.env → IMGBED_URL（仅发布脚本拼公开直链用）、DB_URL（源库直连地址，用于更新源库 version_config；可用 SFMMM_SRC_DB_URL 覆盖）
@@ -93,17 +82,8 @@ const makeTag = has('--tag')
 const force = has('--force')
 const forceOnlineUnreachable = has('--force-online-unreachable')
 const onlyDb = has('--only-db')
-const onlyQuark = has('--only-quark')
-const noQuark = has('--no-quark')
-const onlyBaidu = has('--only-baidu')
-const noBaidu = has('--no-baidu')
 const verbose = has('--verbose')
 const keepOld = Number(argValue('--keep-old') ?? 0)
-
-// 哪些镜像步骤会真的执行：--only-* 只跑其一，--no-* 显式关闭。
-// 预检与主流程共用这一份判断，避免「预检放过了、实跑却失败」。
-const wantQuark = onlyQuark || (!onlyDb && !onlyBaidu && !noQuark)
-const wantBaidu = onlyBaidu || (!onlyDb && !onlyQuark && !noBaidu)
 
 if (!Number.isInteger(keepOld) || keepOld < 0) {
   console.error('--keep-old 必须是非负整数')
@@ -348,29 +328,6 @@ const LATEST_URL = webEnv.VITE_LATEST_URL || (IMGBED_URL ? `${IMGBED_URL}/file/s
 const SRC_DB_URL = String(process.env.SFMMM_SRC_DB_URL || tauriEnv.DB_URL || '').trim()
 const DB_TLS1 = String(process.env.DB_TLS1 || tauriEnv.DB_TLS1 || '').trim().toLowerCase()
 
-// 夸克网盘镜像：内置官方 CLI，登录态由 CLI 自己存在 scripts/vendor/<渠道>/config.json（已 gitignore）
-const QUARK_CLI = process.env.SFMMM_QUARK_CLI || path.join(ROOT, 'scripts', 'vendor', 'quark', 'quark-drive.cjs')
-const QUARK_DIR = process.env.SFMMM_QUARK_DIR || 'sfmmm'
-// 夸克 SDK 的 clientInfo 不入库：环境变量优先，其次 src-tauri/.env（内置 CLI 从这两个变量读取）
-const QUARK_CLIENT_ID = process.env.QUARK_CLIENT_ID || tauriEnv.QUARK_CLIENT_ID || ''
-const QUARK_SIGN_KEY = process.env.QUARK_SIGN_KEY || tauriEnv.QUARK_SIGN_KEY || ''
-// --session-id 只用于服务端质量追踪，同一次发版复用同一个
-const QUARK_SESSION_INPUT = 'pnpm release 自动上传安装包到夸克网盘'
-const QUARK_SESSION_ID = `${Math.floor(Date.now() / 1000)}-${Math.random().toString(36).slice(2, 8)}`
-
-// 百度网盘镜像：免申请的官方 bdpan CLI（baidu-drive skill 能力，vendor 在 scripts/vendor/baidu/）。
-// 落点 /apps/bdpan/<BAIDU_DIR>/，网盘里显示为「我的应用数据 > bdpan > sfmmm」（官方沙盒限制，到不了根目录）。
-// 登录态在 ~/.config/bdpan/（CLI 默认，已 gitignore 不可入库）；pnpm baidu install/login 完成初始化。
-const BAIDU_EXE =
-  process.env.SFMMM_BAIDU_EXE ||
-  [path.join(ROOT, 'scripts', 'vendor', 'baidu', 'bin', 'bdpan.exe'),
-    path.join(os.homedir(), 'AppData', 'Local', 'bdpan', 'bdpan.exe'),
-    path.join(os.homedir(), '.local', 'bin', 'bdpan')].find(existsSync) ||
-  path.join(ROOT, 'scripts', 'vendor', 'baidu', 'bin', 'bdpan.exe')
-const BAIDU_DIR = process.env.SFMMM_BAIDU_DIR || 'sfmmm'
-const BAIDU_SESSION_INPUT = 'pnpm release 自动上传安装包到百度网盘'
-const BAIDU_SESSION_ID = QUARK_SESSION_ID
-
 // ────────────────────────────── 子进程 ──────────────────────────────
 
 // Windows 下不能直接 spawn .cmd/.bat：Node ≥18.20/20.12 起会抛 spawn EINVAL
@@ -416,59 +373,6 @@ function runCapture(cmd, args, cwd) {
     child.stdout.on('data', (d) => (out += d))
     child.on('error', reject)
     child.on('exit', (code) => (code === 0 ? resolve(out.trim()) : reject(new Error(`${cmd} 退出码 ${code}`))))
-  })
-}
-
-/**
- * 调夸克 CLI 并解析 NDJSON：CLI 每条进度/结果都是一行 JSON。
- * 返回最后一条 type=result 的行；进程退出码或行内 code 非 0 都按失败处理。
- */
-function runQuark(args, onLine) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [QUARK_CLI, ...args], {
-      cwd: ROOT,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      // CLI 会按「当前 Agent 渠道」隔离登录态，认不出来就直接拒绝运行（-104）；
-      // 固定成 workbuddy，普通终端里跑发版也能复用同一份 config.json
-      env: {
-        ...process.env,
-        WORKBUDDY_CONFIG_DIR: path.join(path.dirname(QUARK_CLI), 'workbuddy'),
-        QUARK_CLIENT_ID,
-        QUARK_SIGN_KEY,
-      },
-    })
-    let buf = ''
-    let stderr = ''
-    let last = null
-    const handleLine = (line) => {
-      const s = line.trim()
-      if (!s.startsWith('{')) return
-      let msg
-      try {
-        msg = JSON.parse(s)
-      } catch {
-        return
-      }
-      if (msg.type === 'result') last = msg
-      onLine?.(msg)
-    }
-    child.stdout.on('data', (d) => {
-      buf += d
-      let i
-      while ((i = buf.indexOf('\n')) >= 0) {
-        handleLine(buf.slice(0, i))
-        buf = buf.slice(i + 1)
-      }
-    })
-    child.stderr.on('data', (d) => (stderr += d))
-    child.on('error', reject)
-    child.on('exit', (code) => {
-      if (buf) handleLine(buf)
-      if (code !== 0) return reject(new Error(`夸克 CLI 退出码 ${code}${stderr ? `：${firstLine(stderr)}` : ''}`))
-      if (!last) return reject(new Error('夸克 CLI 没有返回结果（登录态可能失效）'))
-      if (last.code !== 0) return reject(new Error(`夸克：${last.msg || `错误码 ${last.code}`}`))
-      resolve(last)
-    })
   })
 }
 
@@ -854,29 +758,8 @@ function checkConfig() {
   }
 }
 
-/**
- * 镜像渠道缺凭据/缺 CLI 属于配置错误，要在预检就中止：
- * 等构建 + 11 MB 上传 + 清单发布完成才报错，等于白跑一遍还留下半截发版。
- */
-function checkMirrors() {
-  if (wantQuark) {
-    if (!existsSync(QUARK_CLI)) throw new Error(`缺少夸克 CLI：${path.relative(ROOT, QUARK_CLI)}`)
-    if (!QUARK_CLIENT_ID || !QUARK_SIGN_KEY) {
-      throw new Error(
-        '缺少 QUARK_CLIENT_ID / QUARK_SIGN_KEY：请在 src-tauri/.env 中配置（或用 --no-quark 跳过夸克镜像）',
-      )
-    }
-  }
-  if (wantBaidu && !existsSync(BAIDU_EXE)) {
-    throw new Error(
-      '尚未安装 bdpan CLI：请先执行 pnpm baidu install（或设 SFMMM_BAIDU_EXE 指向 bdpan.exe），或用 --no-baidu 跳过百度镜像',
-    )
-  }
-}
-
 async function tPreflight(t) {
   checkConfig()
-  checkMirrors()
 
   const conf = JSON.parse(readFileSync(CONF_PATH, 'utf8'))
   if (!/^\d+\.\d+\.\d+$/.test(conf.version)) throw new Error(`版本号格式非法: ${conf.version}`)
@@ -1087,119 +970,6 @@ async function tPublish(t) {
   }
 }
 
-/**
- * 安装包同时在夸克网盘留一份备用下载。文件名自带版本号，不会与旧版本重名；
- * 旧版本按约定不清理（夸克 CLI 没有删除命令）。
- */
-async function tQuarkUpload(t) {
-  if (!existsSync(QUARK_CLI)) throw new Error(`缺少夸克 CLI：${path.relative(ROOT, QUARK_CLI)}`)
-  if (!QUARK_CLIENT_ID || !QUARK_SIGN_KEY) {
-    throw new Error('缺少 QUARK_CLIENT_ID / QUARK_SIGN_KEY：请在 src-tauri/.env 中配置')
-  }
-  const common = ['--session-input', QUARK_SESSION_INPUT, '--session-id', QUARK_SESSION_ID]
-
-  t.spin = '定位网盘目录…'
-  // create-folder 对同名目录幂等：已存在时直接返回它的 FID，不用先 browse 再判断
-  const dir = await runQuark(['create-folder', '--dir-path', QUARK_DIR, '--parent-fid', '0', ...common])
-  const fid = dir.data?.fid
-  if (!fid) throw new Error('未能解析出网盘目录 FID')
-  t.details.push(`目录：${dir.data?.full_path || QUARK_DIR}`)
-
-  const size = fmtSize((await stat(ctx.installer)).size)
-  t.spin = '上传中 0%'
-  let shown = -1
-  const res = await runQuark(['upload', ctx.installer, '--parent-fid', fid, ...common], (msg) => {
-    const pct = msg.type === 'progress' ? msg.data?.percent : null
-    if (typeof pct === 'number' && pct !== shown) {
-      shown = pct
-      t.spin = `上传中 ${pct}%`
-      ui?.render()
-    }
-  })
-
-  const data = res.data || {}
-  t.details.push(`${path.basename(ctx.installer)}（${size}）`)
-  if (data.fullPath) t.details.push(`网盘路径：${data.fullPath}`)
-  return data.instantUpload ? '秒传完成' : '上传完成'
-}
-
-/**
- * 调官方 bdpan CLI 上传。`--json` 时 stdout 是单个 {code,data,error} 信封；
- * 人读进度走 stderr。未登录返回非 0 → 交给 tBaiduUpload 引导授权。
- */
-function runBaidu(args, { interactive = false } = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(BAIDU_EXE, args, {
-      cwd: ROOT,
-      stdio: interactive ? 'inherit' : ['ignore', 'pipe', 'inherit'],
-    })
-    let out = ''
-    if (!interactive) {
-      child.stdout.on('data', (d) => (out += d))
-    }
-    child.on('error', reject)
-    child.on('exit', (code) => {
-      if (code !== 0) return reject(new Error(`bdpan 退出码 ${code}${out.trim() ? `：${firstLine(out)}` : ''}`))
-      if (interactive) return resolve(null)
-      let data
-      try {
-        data = JSON.parse(out)
-      } catch {
-        return reject(new Error(`bdpan 输出非 JSON：${out.trim().slice(0, 200)}`))
-      }
-      // upload/rm 返回 {code,data,error} 信封；whoami 直接返回裸对象，没有 code 字段，
-      // 不能把「缺失」当成非 0 错误码（否则未登录检查会被误报成 bdpan 错误码 undefined）
-      if (data.code !== undefined && data.code !== 0) {
-        return reject(new Error(data.error || `bdpan 错误码 ${data.code}`))
-      }
-      resolve(data)
-    })
-  })
-}
-
-/** 登录态校验 + 未登录时引导 OOB 授权（浏览器登录后回填 32 位授权码） */
-async function ensureBaiduLogin() {
-  // whoami 未登录也返回退出码 0，需按 has_valid_token 判断（且输出是裸对象，不在 data 里）
-  const check = async () => {
-    const res = await runBaidu(['whoami', '--json', '--no-check-update'])
-    return (res.data ?? res).has_valid_token === true
-  }
-  if (await check()) return
-  await run(process.execPath, [path.join(ROOT, 'scripts', 'baidu.mjs'), 'login'], ROOT)
-  if (!(await check())) throw new Error('百度网盘授权未完成，请重新执行 pnpm release 或手动 pnpm baidu login')
-}
-
-/**
- * 安装包同时在百度网盘留一份备用下载，落点 /apps/bdpan/sfmmm/<安装包名>，
- * 网盘里显示为「我的应用数据 > bdpan > sfmmm」。
- * 失败会中止后续步骤（可用 --no-baidu 跳过）。文件名自带版本号，不会重名；旧版本按约定保留不清理。
- */
-async function tBaiduUpload(t) {
-  if (!existsSync(BAIDU_EXE)) {
-    throw new Error('尚未安装 bdpan CLI：请先执行 pnpm baidu install（或设 SFMMM_BAIDU_EXE 指向 bdpan.exe）')
-  }
-
-  t.spin = '校验登录态…'
-  await ensureBaiduLogin()
-
-  const size = fmtSize((await stat(ctx.installer)).size)
-  const remote = `${BAIDU_DIR}/${path.basename(ctx.installer)}`
-  t.spin = '上传中…'
-  const res = await runBaidu([
-    'upload', ctx.installer, remote,
-    '--json', '--overwrite', '--no-check-update',
-    '--agentname', 'workbuddy',
-    '--session-input', BAIDU_SESSION_INPUT,
-    '--session-id', BAIDU_SESSION_ID,
-  ])
-
-  const data = res.data || {}
-  t.details.push(`${path.basename(ctx.installer)}（${size}）`)
-  t.details.push(`网盘路径：我的应用数据/bdpan/${remote}`)
-  if (data.saved_path) t.details.push(`保存位置：${data.saved_path}`)
-  return '上传完成'
-}
-
 function sourceDbConfig() {
   if (!SRC_DB_URL) throw new Error('缺少源库连接：请在 src-tauri/.env 配置 DB_URL')
   if (SRC_DB_URL.startsWith('dsn1:') || SRC_DB_URL.startsWith('sec1:')) {
@@ -1381,38 +1151,12 @@ async function main() {
     return
   }
 
-  if (onlyQuark) {
-    addTask(() => '预检配置与版本', tPreflight)
-    addTask(() => (skipBuild ? '定位本地产物（校验指纹）' : '定位安装包'), tLocate)
-    addTask(() => `上传夸克网盘 ${QUARK_DIR}/`, tQuarkUpload, { id: 'quark' })
-
-    ui = new UI(tasks)
-    ui.setHeader(['只补传夸克网盘（--only-quark）', `目录 ${QUARK_DIR}/`])
-    await runAll({ stopAfter: dryRun ? tasks[1] : null })
-    finish()
-    return
-  }
-
-  if (onlyBaidu) {
-    addTask(() => '预检配置与版本', tPreflight)
-    addTask(() => (skipBuild ? '定位本地产物（校验指纹）' : '定位安装包'), tLocate)
-    addTask(() => `上传百度网盘 ${BAIDU_DIR}/`, tBaiduUpload, { id: 'baidu' })
-
-    ui = new UI(tasks)
-    ui.setHeader(['只补传百度网盘（--only-baidu）', `目录 我的应用数据/${BAIDU_DIR}/`])
-    await runAll({ stopAfter: dryRun ? tasks[1] : null })
-    finish()
-    return
-  }
-
   addTask(() => '预检配置与版本', tPreflight)
   const gate = addTask(() => '比对线上版本', tCompare)
   if (!skipBuild) addTask(() => '构建安装包', tBuild)
   addTask(() => (skipBuild ? '定位本地产物（校验指纹）' : '定位安装包'), tLocate)
   addTask(() => '上传安装包', tUpload, { id: 'upload' })
   addTask(() => '发布 latest.json', tPublish, { id: 'publish' })
-  if (wantQuark) addTask(() => `上传夸克网盘 ${QUARK_DIR}/`, tQuarkUpload, { id: 'quark' })
-  if (wantBaidu) addTask(() => `上传百度网盘 ${BAIDU_DIR}/`, tBaiduUpload, { id: 'baidu' })
   if (!noDb) addTask(() => `更新云端 version_config（${noSrcDb ? '仅 HK' : 'HK + 源库'}）`, tUpdateDb, { id: 'db' })
   if (makeTag) addTask(() => `推送标签 v${ctx.version}`, tTag)
   addTask(() => '清理旧版安装包', tCleanup, { soft: true })
@@ -1510,14 +1254,6 @@ function finish() {
       if (!noSrcDb) lines.push('   源库连接数长期占满时，可先用 --no-src-db 只写 HK，或提高 SQLPub 的 max_user_connections')
     } else if (t.id === 'upload') {
       lines.push('   清单仍指向旧版本，客户端不受影响；排查后重跑')
-    } else if (t.id === 'quark' || t.id === 'baidu') {
-      const flag = t.id === 'quark' ? '--only-quark' : '--only-baidu'
-      if (onlyQuark || onlyBaidu) {
-        lines.push(`   排查后重跑 pnpm release ${flag}`)
-      } else {
-        lines.push(`   主更新源已生效 v${ctx.version}，只差这个镜像渠道；修好后执行 pnpm release ${flag} 补传`)
-        lines.push('   后续步骤已按失败即停跳过，不影响客户端更新')
-      }
     }
   } else if (aborted) {
     lines.push(`${SYM.abort} 已中止：${aborted.note}`)
@@ -1530,8 +1266,6 @@ function finish() {
     )
   } else if (onlyDb) {
     lines.push(`${SYM.ok} 云端 version_config 已更新 v${ctx.version}（${noSrcDb ? '仅 HK' : 'HK + 源库'}）`)
-  } else if (onlyQuark || onlyBaidu) {
-    lines.push(`${SYM.ok} 镜像补传完成 v${ctx.version}（清单未改动）`)
   } else {
     lines.push(`${SYM.ok} 发版完成 v${ctx.version}`)
     if (ctx.downloadUrl) lines.push(`   安装包: ${ctx.downloadUrl}`)

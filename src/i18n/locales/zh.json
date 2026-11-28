@@ -513,6 +513,7 @@
     "checkUpdateBtn": "检测更新",
     "ghDownloadUpdate": "GitHub 下载源",
     "quarkDownload": "打开夸克网盘",
+    "baiduDownload": "打开百度网盘",
     "ghNotReady": "GitHub 源尚未发布 v{{version}}，请稍后重试",
     "ghNoAsset": "GitHub 源未找到安装包资产",
     "downloadUpdate": "默认下载源",

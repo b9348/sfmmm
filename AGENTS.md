@@ -23,7 +23,7 @@ Axum 服务端（另一个仓库）
 
 客户端只放公开/发布脚本配置，任何密钥都不进本仓：
 
-- `src-tauri/.env`（参考 `.env.example`）：`IMGBED_URL`、`IMGBED_MIRROR_URL`、`QUARK_CLIENT_ID`/`QUARK_SIGN_KEY`、`GITHUB_REPO`、`DESKTOP_XPORT_KEY`（`/api/user/rpc` 传输信封密钥，构建期经 `build.rs` 以 `cargo:rustc-env` 注入二进制）。缺失时 `src-tauri/src/xport.rs` 会 warn 并禁用传输加密，服务端对明文请求仍兼容。
+- `src-tauri/.env`（参考 `.env.example`）：`IMGBED_URL`、`IMGBED_MIRROR_URL`、`GITHUB_REPO`、`DESKTOP_XPORT_KEY`（`/api/user/rpc` 传输信封密钥，构建期经 `build.rs` 以 `cargo:rustc-env` 注入二进制）。缺失时 `src-tauri/src/xport.rs` 会 warn 并禁用传输加密，服务端对明文请求仍兼容。
 - 根目录 `.env`：`VITE_LATEST_URL`（前端更新检查）。
 - `SFMMM_API_BASE` 可在运行时覆盖服务端基址；`SFMMM_OFFLINE=1` 让所有云调用直接失败并回退本地缓存。
 - 数据库、图床令牌、加密密钥只属于 AxumVue 仓的 `server/.env`，本仓不应出现。
