@@ -222,7 +222,7 @@ export function DownloadCenterProvider({ children }) {
     // 仅下载：终态也要保留——文件行要用它显示"已下载 + 打开目录"，
     // 按钮的 disabled 由 ModFileRow 自己按 status 判断（只在 downloading 时禁用）
     archiveByLang: (modKey) => latestByLang(modKey, 'archive'),
-  }), [tasks, cancelTask, latestByLang])
+  }), [tasks, cancelTask, removeTask, latestByLang])
 
   return (
     <DownloadCenterContext.Provider value={value}>
