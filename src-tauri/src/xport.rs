@@ -56,11 +56,6 @@ fn cipher() -> Option<&'static Aes256Gcm> {
         .as_ref()
 }
 
-/// 传输加密是否可用（决定请求是否封装；未配置时全程明文）。
-pub fn enabled() -> bool {
-    cipher().is_some()
-}
-
 fn is_envelope(v: &Value) -> bool {
     v.get(ENVELOPE_TAG).and_then(|s| s.as_str()) == Some(ENVELOPE_VER)
 }
@@ -130,7 +125,7 @@ mod tests {
     #[test]
     fn envelope_shape_and_version() {
         // 生产构造路径：密钥存在时 seal_args 必产信封
-        if enabled() {
+        if cipher().is_some() {
             let sealed = seal_args(&json!({ "ping": 1 })).unwrap();
             assert_eq!(sealed[ENVELOPE_TAG], ENVELOPE_VER);
             assert_eq!(sealed["k"], KEY_ID);

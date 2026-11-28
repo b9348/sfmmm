@@ -58,9 +58,6 @@ impl SpeedMeter {
     }
 }
 
-/// 进度回调类型（供发布流程复用）。
-pub(crate) type ProgressFn = std::sync::Arc<dyn Fn(u64, u64) + Send + Sync + 'static>;
-
 /// 上传本地文件（大文件如 mod 压缩包），流式读取并回报进度。
 pub(crate) async fn upload_file_streaming(
     file_path: String,
@@ -68,7 +65,7 @@ pub(crate) async fn upload_file_streaming(
     folder: String,
     channel: Option<String>,
     upload_name_type: Option<String>,
-    on_progress: Option<ProgressFn>,
+    on_progress: Option<crate::api::UploadProgressFn>,
 ) -> Result<ApiResponse, String> {
     crate::api::upload_file(
         file_path,
@@ -96,7 +93,7 @@ pub async fn db_imgbed_upload_file(
     let app_for_progress = app.clone();
     let meter = std::sync::Mutex::new(SpeedMeter::new());
     let event_upload_id = upload_id.clone();
-    let on_progress: ProgressFn = std::sync::Arc::new(move |loaded, total| {
+    let on_progress: crate::api::UploadProgressFn = std::sync::Arc::new(move |loaded, total| {
         let speed = meter
             .lock()
             .unwrap_or_else(|p| p.into_inner())

@@ -71,10 +71,6 @@ pub(crate) fn offline_dev_err() -> String {
 /// 错误类别：与旧版 `[DBERR:*]` 协议保持一致，前端 i18n 无需改动。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DbErrorKind {
-    TooManyConnections,
-    QueueTimeout,
-    QueryTimeout,
-    PoolBusy,
     AuthFailed,
     OfflineDev,
     Network,
@@ -83,10 +79,6 @@ pub(crate) enum DbErrorKind {
 impl DbErrorKind {
     pub(crate) fn code(self) -> &'static str {
         match self {
-            DbErrorKind::TooManyConnections => "TOO_MANY_CONNECTIONS",
-            DbErrorKind::QueueTimeout => "QUEUE_TIMEOUT",
-            DbErrorKind::QueryTimeout => "QUERY_TIMEOUT",
-            DbErrorKind::PoolBusy => "POOL_BUSY",
             DbErrorKind::AuthFailed => "AUTH_FAILED",
             DbErrorKind::OfflineDev => "OFFLINE_DEV",
             DbErrorKind::Network => "NETWORK",
@@ -137,33 +129,6 @@ impl ApiResponse {
             page_size: None,
         }
     }
-    pub(crate) fn err(msg: &str) -> Self {
-        Self {
-            success: false,
-            message: msg.into(),
-            data: None,
-            mods: None,
-            total: None,
-            page: None,
-            page_size: None,
-        }
-    }
-    pub(crate) fn ok_list(
-        mods: Vec<serde_json::Value>,
-        total: i64,
-        page: u64,
-        page_size: u64,
-    ) -> Self {
-        Self {
-            success: true,
-            message: "OK".into(),
-            data: None,
-            mods: Some(mods),
-            total: Some(total),
-            page: Some(page),
-            page_size: Some(page_size),
-        }
-    }
 }
 
 pub(crate) fn unix_ms() -> u64 {
@@ -200,7 +165,18 @@ pub(crate) fn semver_cmp(a: &str, b: &str) -> i32 {
 // 每个宏展开为与旧 Tauri 命令完全相同的参数签名；前端无需改动。
 
 macro_rules! rpc_command {
-    ($name:ident { $($arg:ident : $ty:ty),* $(,)? }) => {
+    // 无参命令单独一支：避免展开出 `let mut map` 却没有任何 insert（unused_mut）
+    ($name:ident {}) => {
+        #[tauri::command(rename_all = "snake_case")]
+        pub async fn $name() -> Result<ApiResponse, String> {
+            crate::api::rpc_command(
+                stringify!($name),
+                serde_json::Value::Object(serde_json::Map::new()),
+            )
+            .await
+        }
+    };
+    ($name:ident { $($arg:ident : $ty:ty),+ $(,)? }) => {
         #[tauri::command(rename_all = "snake_case")]
         pub async fn $name($($arg: $ty),*) -> Result<ApiResponse, String> {
             let mut map = serde_json::Map::new();

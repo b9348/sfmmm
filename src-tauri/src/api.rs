@@ -540,7 +540,7 @@ pub async fn upload_file(
 }
 
 fn file_stream(
-    mut file: tokio::fs::File,
+    file: tokio::fs::File,
     total: u64,
     on_progress: Option<UploadProgressFn>,
 ) -> impl futures_util::Stream<Item = Result<Vec<u8>, std::io::Error>> + Send + 'static {

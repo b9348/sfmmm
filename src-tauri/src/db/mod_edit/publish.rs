@@ -10,7 +10,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::Emitter;
 
-use crate::db::image::{upload_file_streaming, ProgressFn as UploadProgressFn};
+use crate::api::UploadProgressFn;
+use crate::db::image::upload_file_streaming;
 use crate::db::{semver_cmp, ApiResponse};
 
 const MAX_ZIP_SIZE: u64 = 20 * 1024 * 1024;
