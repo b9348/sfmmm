@@ -51,6 +51,12 @@ src-tauri/pkgs.json
 # 会话工具的临时锁文件
 agent-ssh-cli-*.lock
 
+# CLI 构建产物（scripts/build-cli.mjs 生成，随 Tauri externalBin 打包）
+src-tauri/binaries/
+
+# 本机 PATH 备份（含个人路径，不入库）
+.path-backup/
+
 
 # 1.1 Worker 与本地产物（1.2 云分支不使用）
 file-worker/

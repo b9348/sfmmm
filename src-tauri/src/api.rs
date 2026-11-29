@@ -107,6 +107,21 @@ fn token() -> Option<String> {
         .clone()
 }
 
+/// CLI 专用：用环境变量 `SFMMM_TOKEN` 覆盖内存令牌，不写回 token 文件。
+/// GUI 登录态只从文件读（`init`），CLI 显式传令牌时走这里，避免与 GUI 进程内存令牌不同步。
+pub fn set_token(token: &str) {
+    let token = token.trim();
+    if token.is_empty() {
+        return;
+    }
+    *token_slot().lock().unwrap_or_else(|e| e.into_inner()) = Some(token.to_string());
+}
+
+/// 当前配置目录（`init` 之后可用）。CLI 用它定位与 GUI 同址的 token/config.db。
+pub fn config_dir() -> Option<PathBuf> {
+    CONFIG_DIR.get().cloned()
+}
+
 /// 供通知长连接读取当前令牌（前端永远拿不到令牌本身）。
 pub(crate) fn token_snapshot() -> Option<String> {
     token()
