@@ -61,3 +61,11 @@ src-tauri/binaries/
 # 1.1 Worker 与本地产物（1.2 云分支不使用）
 file-worker/
 $out/
+
+# 网盘上传脚本与内置 CLI（个人发版流程，含私有凭据依赖，不入库）
+scripts/quark.mjs
+scripts/baidu.mjs
+scripts/vendor/quark/
+scripts/vendor/baidu/
+# 夸克 CLI 会话态（含凭据，绝不入库）
+scripts/vendor/workbuddy/
