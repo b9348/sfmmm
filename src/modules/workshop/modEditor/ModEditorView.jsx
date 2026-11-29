@@ -168,28 +168,31 @@ export function ModEditorView({ mode, onClose, editor }) {
         <BackButton onClick={requestClose} />
         <Text weight="semibold">{isEdit ? t('workshop.editMod') : t('workshop.publishMod')}</Text>
       </div>
-      {SKILL_URL && (
-        <div className={styles.agentBanner}>
-          <Info16Regular style={{ flexShrink: 0 }} />
-          <Text size={200} style={{ flex: 1, minWidth: 220 }}>
-            {t('workshop.agentPublishNotice')}{' '}
-            <span
-              className={styles.agentBannerLink}
-              role="link"
-              tabIndex={0}
-              onClick={() => openUrl(SKILL_URL).catch(() => {})}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  openUrl(SKILL_URL).catch(() => {})
-                }
-              }}
-            >
-              {t('workshop.agentSkillLink')}
-            </span>
-          </Text>
-        </div>
-      )}
+      <div className={styles.agentBanner}>
+        <Info16Regular style={{ flexShrink: 0 }} />
+        <Text size={200} style={{ flex: 1, minWidth: 220 }}>
+          {t('workshop.agentPublishNotice')}
+          {SKILL_URL && (
+            <>
+              {' '}
+              <span
+                className={styles.agentBannerLink}
+                role="link"
+                tabIndex={0}
+                onClick={() => openUrl(SKILL_URL).catch(() => {})}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    openUrl(SKILL_URL).catch(() => {})
+                  }
+                }}
+              >
+                {t('workshop.agentSkillLink')}
+              </span>
+            </>
+          )}
+        </Text>
+      </div>
       {isEdit && manifestRepairLangs.length > 0 && (
         <div className={styles.repairBanner}>
           <Warning24Regular style={{ flexShrink: 0 }} />
