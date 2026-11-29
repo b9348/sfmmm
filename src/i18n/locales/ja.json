@@ -587,6 +587,8 @@
     "hasAccount": "アカウントをお持ちですか？ログイン",
     "noAccount": "アカウントがありませんか？登録",
     "publishMod": "Mod を公開",
+    "agentPublishNotice": "AI エージェント + スキル + CLI でも Mod の公開・編集ができます。一括操作や自動化に便利です。",
+    "agentSkillLink": "スキルの使い方を見る",
     "modId": "Mod ID *",
     "isOriginalLabel": "完全オリジナル（他人のコンテンツ未改変）",
     "isOriginalBadge": "オリジナル",

@@ -587,6 +587,8 @@
     "hasAccount": "已有账号？登录",
     "noAccount": "没有账号？注册",
     "publishMod": "发布模组",
+    "agentPublishNotice": "也可以用 AI agent + skill + CLI 发布或编辑模组，适合批量与自动化操作。",
+    "agentSkillLink": "查看 Skill 使用说明",
     "modId": "Mod 标识名 *",
     "isOriginalLabel": "完全原创（未修改他人内容）",
     "isOriginalBadge": "原创",

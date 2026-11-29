@@ -10,6 +10,8 @@ use args::{AuthCommand, Command, FileCommand, ModCommand};
 
 /// 解析参数并执行命令，返回进程退出码。
 pub async fn run() -> i32 {
+    // CLI 独立 UA：服务端据此只对 CLI 发布做限流，不影响 GUI 用户。
+    crate::api::set_cli_mode();
     let cli = args::Cli::parse();
     let json = cli.json;
     commands::init_auth();

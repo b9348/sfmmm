@@ -8,6 +8,7 @@ import {
   Tooltip,
 } from '@fluentui/react-components'
 import { Save24Regular, ArrowLeft24Regular, Info16Regular, Warning24Regular } from '@fluentui/react-icons'
+import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { useAuth } from '../../../contexts/useAuth'
 import { LanguageTranslationBlock } from '../LanguageTranslationBlock'
 import { CategorySelect, ConfirmDialog, BackButton, ProgressModal, FloatingActions } from '../../../components'
@@ -16,6 +17,9 @@ import { ModFilePatchPanel } from './ModFilePatchPanel'
 import { KeepaliveLight } from '../../../components/common/KeepaliveLight'
 import { LANGUAGES } from '../../../i18n/languages'
 import { formatSpeed } from '../../../utils/formatSpeed'
+
+// Agent + skill + CLI 发布文档链接由构建期环境变量提供；未配置（如 fork 仓库）时不渲染横幅。
+const SKILL_URL = import.meta.env.VITE_SKILL_URL || ''
 
 const useStyles = makeStyles({
   root: {
@@ -55,6 +59,22 @@ const useStyles = makeStyles({
     paddingTop: '8px',
     paddingBottom: '8px',
     borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
+  },
+  agentBanner: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    flexWrap: 'wrap',
+    padding: '8px 10px',
+    marginBottom: '4px',
+    border: `1px solid ${tokens.colorBrandStroke1}`,
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: tokens.colorBrandBackground2,
+  },
+  agentBannerLink: {
+    color: tokens.colorBrandForeground1,
+    cursor: 'pointer',
+    textDecoration: 'underline',
   },
   meta: {
     color: tokens.colorNeutralForeground2,
@@ -148,6 +168,28 @@ export function ModEditorView({ mode, onClose, editor }) {
         <BackButton onClick={requestClose} />
         <Text weight="semibold">{isEdit ? t('workshop.editMod') : t('workshop.publishMod')}</Text>
       </div>
+      {SKILL_URL && (
+        <div className={styles.agentBanner}>
+          <Info16Regular style={{ flexShrink: 0 }} />
+          <Text size={200} style={{ flex: 1, minWidth: 220 }}>
+            {t('workshop.agentPublishNotice')}{' '}
+            <span
+              className={styles.agentBannerLink}
+              role="link"
+              tabIndex={0}
+              onClick={() => openUrl(SKILL_URL).catch(() => {})}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  openUrl(SKILL_URL).catch(() => {})
+                }
+              }}
+            >
+              {t('workshop.agentSkillLink')}
+            </span>
+          </Text>
+        </div>
+      )}
       {isEdit && manifestRepairLangs.length > 0 && (
         <div className={styles.repairBanner}>
           <Warning24Regular style={{ flexShrink: 0 }} />

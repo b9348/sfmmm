@@ -20,6 +20,25 @@ static TOKEN: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static CONFIG_DIR: OnceLock<PathBuf> = OnceLock::new();
 static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
 static RECENT_FAILURE: AtomicBool = AtomicBool::new(false);
+/// CLI 进程标记：让 UA 带上 `-cli`，服务端据此对 CLI 发布做独立限流。
+/// GUI 不调用，保持原 UA 不受影响。
+static CLI_MODE: AtomicBool = AtomicBool::new(false);
+
+/// 仅在 CLI 入口调用：标记后续云请求使用带 `-cli` 的 UA。
+pub fn set_cli_mode() {
+    CLI_MODE.store(true, Ordering::Relaxed);
+}
+
+fn client_user_agent() -> String {
+    let base = crate::db::user_agent();
+    if CLI_MODE.load(Ordering::Relaxed) {
+        // client_gate 按 `sfmmm/<版本>` 解析版本，遇到空格或 '(' 截断，
+        // 因此把标记放在版本之后用空格分隔，不影响版本门禁。
+        format!("{base} cli")
+    } else {
+        base
+    }
+}
 
 pub fn recent_failure() -> bool {
     RECENT_FAILURE.load(Ordering::Relaxed)
@@ -42,7 +61,7 @@ fn http() -> &'static reqwest::Client {
         reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(125))
-            .user_agent(crate::db::user_agent())
+            .user_agent(client_user_agent())
             .build()
             .expect("创建 API HTTP 客户端失败")
     })
@@ -55,7 +74,7 @@ fn upload_http() -> &'static reqwest::Client {
             .connect_timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             // 大文件上传不设总超时（与旧下载引擎口径一致）
-            .user_agent(crate::db::user_agent())
+            .user_agent(client_user_agent())
             .build()
             .expect("创建上传 HTTP 客户端失败")
     })
@@ -588,4 +607,26 @@ fn describe_reqwest_err(e: &reqwest::Error) -> String {
         src = s.source();
     }
     msg
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_mode_appends_marker_without_breaking_version_parse() {
+        // GUI 默认 UA：不含 cli 标记
+        let gui = client_user_agent();
+        assert!(!gui.split_whitespace().any(|p| p == "cli"));
+
+        CLI_MODE.store(true, Ordering::Relaxed);
+        let cli = client_user_agent();
+        CLI_MODE.store(false, Ordering::Relaxed); // 恢复，避免影响其他测试
+
+        assert!(cli.split_whitespace().any(|p| p == "cli"));
+        // 服务端 client_gate 按空格/'(' 截断取版本，标记不能混进版本段
+        let version_part = cli.split(|c: char| c == ' ' || c == '(').next().unwrap_or("");
+        assert!(version_part.starts_with("sfmmm/"));
+        assert!(!version_part.contains("cli"));
+    }
 }

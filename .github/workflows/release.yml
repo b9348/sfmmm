@@ -206,6 +206,7 @@ jobs:
           VITE_LANZOU_RMMOSAIC: ${{ secrets.VITE_LANZOU_RMMOSAIC }}
           VITE_QUARK_URL: ${{ secrets.VITE_QUARK_URL }}
           VITE_BAIDU_URL: ${{ secrets.VITE_BAIDU_URL }}
+          VITE_SKILL_URL: ${{ secrets.VITE_SKILL_URL }}
           GITHUB_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -229,6 +230,7 @@ jobs:
             printf 'VITE_LANZOU_RMMOSAIC=%s\n' "$VITE_LANZOU_RMMOSAIC"
             printf 'VITE_QUARK_URL=%s\n' "$VITE_QUARK_URL"
             printf 'VITE_BAIDU_URL=%s\n' "$VITE_BAIDU_URL"
+            printf 'VITE_SKILL_URL=%s\n' "$VITE_SKILL_URL"
             printf 'VITE_GITHUB_REPO=%s\n' "$GITHUB_REPO"
           } > .env
 
@@ -342,6 +344,7 @@ jobs:
           VITE_LANZOU_RMMOSAIC: ${{ secrets.VITE_LANZOU_RMMOSAIC }}
           VITE_QUARK_URL: ${{ secrets.VITE_QUARK_URL }}
           VITE_BAIDU_URL: ${{ secrets.VITE_BAIDU_URL }}
+          VITE_SKILL_URL: ${{ secrets.VITE_SKILL_URL }}
           GITHUB_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -365,6 +368,7 @@ jobs:
             printf 'VITE_LANZOU_RMMOSAIC=%s\n' "$VITE_LANZOU_RMMOSAIC"
             printf 'VITE_QUARK_URL=%s\n' "$VITE_QUARK_URL"
             printf 'VITE_BAIDU_URL=%s\n' "$VITE_BAIDU_URL"
+            printf 'VITE_SKILL_URL=%s\n' "$VITE_SKILL_URL"
             printf 'VITE_GITHUB_REPO=%s\n' "$GITHUB_REPO"
           } > .env
 

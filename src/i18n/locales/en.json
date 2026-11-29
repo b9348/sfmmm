@@ -587,6 +587,8 @@
     "hasAccount": "Already have an account? Login",
     "noAccount": "No account? Register",
     "publishMod": "Publish Mod",
+    "agentPublishNotice": "You can also publish or edit mods with an AI agent + skill + CLI, ideal for batch and automated workflows.",
+    "agentSkillLink": "View the Skill guide",
     "modId": "Mod ID *",
     "isOriginalLabel": "Fully original (no third-party content)",
     "isOriginalBadge": "Original",
