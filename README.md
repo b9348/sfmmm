@@ -140,7 +140,9 @@ sfmmm --json mod publish my-mod --lang zh --source "E:/games/CustomMissions2/my-
 sfmmm --json mod delete my-mod --yes       # 不可逆，确认后再加 --yes
 ```
 
-`--source` 只接受游戏目录内对应层级的文件（v1→CustomMissions，v2→CustomMissions2/\<mod_key\>，dll→BepInEx/plugins，composite→游戏根）；也可用 `--file <zip>` 传已打包好的包。完整说明见 `.claude/skills/sfmmm-mod-publish/SKILL.md`（agent 发布流程与删除红线）。
+`--source` 只接受游戏目录内对应层级的文件（v1→CustomMissions，v2→CustomMissions2/\<mod_key\>，dll→BepInEx/plugins，composite→游戏根）；也可用 `--file <zip>` 传已打包好的包。
+
+完整说明见 [sfmmm-mod-publish SKILL.md](https://github.com/b9348/sfmmm/blob/main/.claude/skills/sfmmm-mod-publish/SKILL.md)（agent 发布流程与删除红线）。发布/编辑模组页面顶部也有入口。
 
 ## Project Structure / 项目结构 / プロジェクト構造
 
