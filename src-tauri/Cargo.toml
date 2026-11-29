@@ -1,12 +1,14 @@
 [package]
 name = "app"
-version = "1.0.21"
+version = "1.2.6"
 description = "A Tauri App"
 authors = ["you"]
 license = ""
 repository = ""
 edition = "2021"
 rust-version = "1.90"
+# 两个 bin（GUI app + CLI sfmmm）并存，显式指定主程序，供 Tauri 打包识别
+default-run = "app"
 
 # 运行时与构建脚本共用的依赖版本在这里统一声明，避免两处各写一份版本后漂移
 [workspace.dependencies]
@@ -21,6 +23,11 @@ base64 = "0.22"
 name = "app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# sfmmm CLI：与 GUI 同一 crate 的第二个二进制（独立入口，控制台子系统）
+[[bin]]
+name = "sfmmm"
+path = "src/bin/sfmmm.rs"
+
 [build-dependencies]
 tauri-build = { version = "2.7.4", features = [] }
 
@@ -28,6 +35,8 @@ tauri-build = { version = "2.7.4", features = [] }
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
+# CLI 参数解析（derive）
+clap = { version = "4", features = ["derive"] }
 # 用 ~ 收紧到 2.12.x：12 位小版本已验证，避免 cargo update 顺带升到未验证的 2.13+
 tauri = { version = "~2.12.5", features = [] }
 # 单实例守卫：避免多开进程各自持有连接池。

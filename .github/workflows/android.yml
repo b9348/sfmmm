@@ -132,6 +132,7 @@ jobs:
           echo "VITE_LANZOU_FONT=${{ secrets.VITE_LANZOU_FONT }}" >> .env
           echo "VITE_LANZOU_RMMOSAIC=${{ secrets.VITE_LANZOU_RMMOSAIC }}" >> .env
           echo "VITE_QUARK_URL=${{ secrets.VITE_QUARK_URL }}" >> .env
+          echo "VITE_BAIDU_URL=${{ secrets.VITE_BAIDU_URL }}" >> .env
           echo "VITE_GITHUB_REPO=${{ github.repository }}" >> .env
 
       - name: Remove local Cargo config for CI

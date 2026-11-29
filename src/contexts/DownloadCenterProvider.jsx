@@ -209,6 +209,7 @@ export function DownloadCenterProvider({ children }) {
   const value = useMemo(() => ({
     tasks,
     cancelTask,
+    removeTask,
     // 安装：只暴露运行中的任务。按钮的 disabled 直接依赖"有没有进度"，
     // 若把终态也放进来，按钮在完成/失败后会永久置灰，用户无法重装。
     installByLang: (modKey) => {
@@ -221,7 +222,7 @@ export function DownloadCenterProvider({ children }) {
     // 仅下载：终态也要保留——文件行要用它显示"已下载 + 打开目录"，
     // 按钮的 disabled 由 ModFileRow 自己按 status 判断（只在 downloading 时禁用）
     archiveByLang: (modKey) => latestByLang(modKey, 'archive'),
-  }), [tasks, cancelTask, latestByLang])
+  }), [tasks, cancelTask, removeTask, latestByLang])
 
   return (
     <DownloadCenterContext.Provider value={value}>

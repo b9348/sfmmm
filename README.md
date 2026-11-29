@@ -122,6 +122,26 @@ pnpm tauri build
 pnpm lint
 ```
 
+### CLI（供开发者 / agent 发布模组）
+
+桌面安装包会把 `sfmmm` 命令注册到当前用户 PATH（**新开终端**才生效）。本地构建 CLI：
+
+```bash
+pnpm cli            # cargo build --release --bin sfmmm，并复制到 src-tauri/binaries/
+```
+
+CLI 只读复用桌面端登录态（GUI 已登录，或设置 `SFMMM_TOKEN`），不提供登录命令。常用：
+
+```bash
+sfmmm --json auth whoami
+sfmmm --json mod check my-mod
+sfmmm --json mod detail my-mod --lang zh
+sfmmm --json mod publish my-mod --lang zh --source "E:/games/CustomMissions2/my-mod" --name "我的模组" --yes
+sfmmm --json mod delete my-mod --yes       # 不可逆，确认后再加 --yes
+```
+
+`--source` 只接受游戏目录内对应层级的文件（v1→CustomMissions，v2→CustomMissions2/\<mod_key\>，dll→BepInEx/plugins，composite→游戏根）；也可用 `--file <zip>` 传已打包好的包。完整说明见 `.claude/skills/sfmmm-mod-publish/SKILL.md`（agent 发布流程与删除红线）。
+
 ## Project Structure / 项目结构 / プロジェクト構造
 
 ```

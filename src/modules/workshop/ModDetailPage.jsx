@@ -14,7 +14,7 @@ import {
   Heart24Regular, Heart24Filled,
 } from '@fluentui/react-icons'
 import { installMod, uninstallMod, downloadModArchive, checkModOverwrite } from '../../services/installMod'
-import { sendToNdm, copyText } from '../../services/ndmApi'
+import { sendToMdm, copyText } from '../../services/mdmApi'
 import { useDownloadCenter } from '../../contexts/useDownloadCenter'
 import { RichTextContent, MarkdownContent } from '../../components/common/RichTextEditor'
 import { Lightbox } from '../../components/common/Lightbox'
@@ -235,6 +235,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   // lang→taskId 映射：那样离开页面就全丢，回来只能靠"重新点按钮"才显示进度。
   // installByLang / archiveByLang 按 lang_code 索引，与本页文件行的粒度一致。
   const downloadCenter = useDownloadCenter()
+  const { removeTask } = downloadCenter
   const subscribeProgress = downloadCenter.installByLang(mod.mod_key)
   const archiveProgress = downloadCenter.archiveByLang(mod.mod_key)
   // 仅下载：同 handleInstall，只留"文件已存在"这类不产生任务的一次性提示
@@ -641,12 +642,12 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
     }
   }
 
-  // 「仅下载」：先弹选择框（内置下载 / 使用 NDM），选中后再走对应链路。
-  // 不直接开下是语义要求：NDM 接管后进度不在软件内，用户需要先知道这一点。
+  // 「仅下载」：先弹选择框（内置下载 / 使用 MDM），选中后再走对应链路。
+  // 不直接开下是语义要求：MDM 接管后进度不在软件内，用户需要先知道这一点。
   const [archiveChoice, setArchiveChoice] = useState(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
-  // NDM 不可用时回填的地址（已按当前 CDN 线路改写），方便用户手动粘贴
-  const [ndmFallbackUrl, setNdmFallbackUrl] = useState('')
+  // MDM 不可用时回填的地址（已按当前 CDN 线路改写），方便用户手动粘贴
+  const [mdmFallbackUrl, setMdmFallbackUrl] = useState('')
 
   // 真正的内置下载：原始压缩包存到 <游戏根目录>\sfmmmDownloads，不解压、不安装。
   // 与 handleInstall 分开是语义要求：用户常只是想留一份原始包自行处理，
@@ -679,7 +680,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   // 点「仅下载」：开选择框
   const handleArchiveRequest = (file) => {
     setArchiveInfo(null)
-    setNdmFallbackUrl('')
+    setMdmFallbackUrl('')
     setArchiveChoice(file)
   }
 
@@ -690,26 +691,26 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
     if (file) await handleArchiveDownload(file)
   }
 
-  // 选择框里点「使用 NDM」：把任务推给正在运行的 NDM。
-  // 成功 → 提示已接管；推不进去（NDM 没开或发送失败）→ 直接把地址复制到剪贴板。
-  const handleChooseNdm = async () => {
+  // 选择框里点「使用 MDM」：把任务推给正在运行的 MDM。
+  // 成功 → 提示已接管；推不进去（MDM 没开或发送失败）→ 直接把地址复制到剪贴板。
+  const handleChooseMdm = async () => {
     const file = archiveChoice
     if (!file) return
     setArchiveBusy(true)
     try {
-      const res = await sendToNdm(file.file_url)
+      const res = await sendToMdm(file.file_url)
       if (res?.sent) {
         setArchiveChoice(null)
-        setArchiveInfo({ text: t('workshop.ndmSent') })
+        setArchiveInfo({ text: t('workshop.mdmSent') })
         return
       }
       // 没送进去就复制地址：不追问原因，用户拿到地址即可自己处理。
       // 地址一并回填到弹窗里——剪贴板被系统策略禁用时还能手动复制。
       const target = res?.url || file.file_url
       const copied = await copyText(target)
-      setNdmFallbackUrl(target)
+      setMdmFallbackUrl(target)
       setArchiveInfo({
-        text: copied ? t('workshop.ndmUrlCopied') : t('workshop.ndmCopyFailed'),
+        text: copied ? t('workshop.mdmUrlCopied') : t('workshop.mdmCopyFailed'),
         tone: copied ? undefined : 'error',
       })
       // 复制成功就关掉弹窗；失败时留在弹窗里，让用户从回填的输入框手动复制
@@ -739,10 +740,13 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
     setArchiveInfo(null)
     try {
       await invoke('db_cancel_archive_download', { task_id: task.taskId, path: task.path || '' })
+      // 与浮条的 cancelTask 保持一致：文件已删，done 记录不再成立，
+      // 必须同步摘掉，否则详情页会继续显示"已下载 + 打开目录/删除文件"（点了没反应）。
+      if (task.status === 'done') removeTask('archive', task.taskId)
     } catch (e) {
       setArchiveInfo({ text: localizeError(t, e?.message || String(e)), tone: 'error' })
     }
-  }, [t])
+  }, [t, removeTask])
 
   // 安装任务终态统一处理：done 时重查 SQLite 刷已安装态（打开目录按钮、版本号等），
   // failed 时把原因抬到页面级 NoticeBar。与切屏回来走同一套逻辑。
@@ -1060,13 +1064,13 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
       {/* 图片灯箱预览（与讨论区/评论区同模式） */}
       <Lightbox src={lightbox.src} images={lightbox.images} onClose={lightbox.close} />
 
-      {/* 「仅下载」方式选择：内置下载（本软件内显示进度）或交给 NDM（外部下载器接管） */}
+      {/* 「仅下载」方式选择：内置下载（本软件内显示进度）或交给 MDM（外部下载器接管） */}
       <Dialog
         open={!!archiveChoice}
         onOpenChange={(_, { open }) => {
           if (!open) {
             setArchiveChoice(null)
-            setNdmFallbackUrl('')
+            setMdmFallbackUrl('')
           }
         }}
       >
@@ -1082,18 +1086,18 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
                   </Text>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <Text weight="semibold">{t('workshop.downloadNdm')}</Text>
+                  <Text weight="semibold">{t('workshop.downloadMdm')}</Text>
                   <Text size="small" style={{ color: tokens.colorNeutralForeground2 }}>
-                    {t('workshop.downloadNdmDesc')}
+                    {t('workshop.downloadMdmDesc')}
                   </Text>
                 </div>
-                {/* NDM 未安装时把地址回填出来：剪贴板可能被系统策略禁用，
+                {/* MDM 未安装时把地址回填出来：剪贴板可能被系统策略禁用，
                     显示出来用户还能手动复制，不至于卡在死路 */}
-                {ndmFallbackUrl && (
+                {mdmFallbackUrl && (
                   <Textarea
                     readOnly
                     resize="vertical"
-                    value={ndmFallbackUrl}
+                    value={mdmFallbackUrl}
                     style={{ fontSize: tokens.fontSizeBase200 }}
                   />
                 )}
@@ -1105,13 +1109,13 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
                 appearance="subtle"
                 onClick={() => {
                   setArchiveChoice(null)
-                  setNdmFallbackUrl('')
+                  setMdmFallbackUrl('')
                 }}
               >
                 {t('workshop.cancel')}
               </Button>
-              <Button size="small" appearance="outline" onClick={handleChooseNdm} disabled={archiveBusy}>
-                {archiveBusy ? t('workshop.processing') : t('workshop.downloadNdm')}
+              <Button size="small" appearance="outline" onClick={handleChooseMdm} disabled={archiveBusy}>
+                {archiveBusy ? t('workshop.processing') : t('workshop.downloadMdm')}
               </Button>
               <Button size="small" appearance="primary" onClick={handleChooseBuiltin} disabled={archiveBusy}>
                 {t('workshop.downloadBuiltin')}

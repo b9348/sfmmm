@@ -138,8 +138,8 @@ export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, 
       // 「订阅记录」依赖桌面下载安装任务表，手机端不展示
       children: [
         { value: 'workshop:browse', label: t('workshop.cloud'), icon: <Cloud24Regular /> },
-        ...(isWindows ? [{ value: 'workshop:f95', label: t('f95.title'), icon: <Library24Regular /> }] : []),
         { value: 'workshop:discuss', label: t('nav.discuss'), icon: <Comment24Regular /> },
+        ...(isWindows ? [{ value: 'workshop:f95', label: t('f95.title'), icon: <Library24Regular /> }] : []),
         { value: 'workshop:my', label: t('workshop.mine'), icon: <Person24Regular /> },
         ...(isMobile ? [] : [{ value: 'workshop:records', label: t('nav.subscriptions'), icon: <ArrowSync24Regular /> }]),
       ],

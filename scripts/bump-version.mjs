@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 版本号唯一操作入口：三处版本文件必须一起改，别的地方都读它们。
+ * 版本号唯一操作入口：三处主版本文件必须一致，android conf 跟随它们。
  *
  *   node scripts/bump-version.mjs              补丁号 +1
  *   node scripts/bump-version.mjs --dry-run    只打印，不落盘
@@ -27,6 +27,14 @@ const TARGETS = [
     file: 'src/version.js',
     pattern: /const APP_VERSION = '([^']+)'/,
     template: (version) => `const APP_VERSION = '${version}'`,
+  },
+  // Android 专用配置必须与主版本一致，但历史上 hook 不同步它，可能落后几个版本。
+  // 它不参与「三处一致」校验，而是无条件跟随上面三处的版本。
+  {
+    file: 'src-tauri/tauri.android.conf.json',
+    pattern: /"version": "([^"]+)"/,
+    template: (version) => `"version": "${version}"`,
+    syncOnly: true,
   },
 ]
 
@@ -75,7 +83,9 @@ function main() {
   }
 
   const entries = loadTargets()
-  const versions = [...new Set(entries.map((entry) => entry.version))]
+  // android conf 是跟随项，可能故意落后，不参与一致性校验
+  const canonical = entries.filter((entry) => !entry.syncOnly)
+  const versions = [...new Set(canonical.map((entry) => entry.version))]
   if (versions.length !== 1) {
     const detail = entries.map((entry) => `${entry.file}=${entry.version}`).join('，')
     throw new Error(`三处版本号不一致：${detail}`)

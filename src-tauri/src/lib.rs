@@ -1,5 +1,7 @@
-mod api;
+pub mod api;
+pub mod cli;
 mod commands;
+pub mod cli_support;
 pub mod db;
 #[cfg(windows)]
 mod f95;
@@ -236,9 +238,9 @@ pub fn run() {
             db::db_line_status,
             db::db_line_set,
             db::db_line_probe,
-            // NDM（Neat Download Manager）集成：外部下载器接管
-            commands::ndm::ndm_status,
-            commands::ndm::ndm_send_download,
+            // MDM（Mister Download Manager）集成：外部下载器接管
+            commands::mdm::mdm_status,
+            commands::mdm::mdm_send_download,
             // 云服务登录态
             db::db_logout,
             db::db_has_session,

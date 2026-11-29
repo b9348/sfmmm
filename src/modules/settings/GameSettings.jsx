@@ -38,6 +38,7 @@ import { usePlatform } from '../../hooks/usePlatform'
 
 // 外部链接由构建期环境变量提供（根 .env），未配置时对应入口不渲染
 const QUARK_URL = import.meta.env.VITE_QUARK_URL || ''
+const BAIDU_URL = import.meta.env.VITE_BAIDU_URL || ''
 const GITHUB_REPO = import.meta.env.VITE_GITHUB_REPO || ''
 
 const useStyles = makeStyles({
@@ -792,8 +793,19 @@ export function GameSettings({ config, onConfigChange, appUpdateInfo }) {
                   >
                     {t('settings.ghDownloadUpdate')}
                   </Button>
-                  {/* 第三下载源：夸克网盘（浏览器打开分享链接，由用户自行下载安装包）。
-                      分享链接由 VITE_QUARK_URL 提供，未配置时不显示该入口 */}
+                </>
+              ) : pendingUpdate ? (
+                <Text className={styles.noUpdate}>{t('settings.updateOnNextStart')}</Text>
+              ) : updateInfo?.error ? (
+                <Text className={styles.noUpdate}>{t('settings.checkFailed', { msg: updateInfo.error })}</Text>
+              ) : updateInfo ? (
+                <span className={styles.noUpdate}>{t('settings.alreadyLatest')}</span>
+              ) : null}
+              {/* 备用下载渠道：夸克 / 百度网盘。分享链接由构建期 VITE_QUARK_URL /
+                  VITE_BAIDU_URL 注入；未配置（例如 fork 仓库没有对应 Secrets）时
+                  对应按钮不渲染，因此源码与 fork 产物里都不会出现这些私有链接 */}
+              {(QUARK_URL || BAIDU_URL) && (
+                <>
                   {QUARK_URL && (
                     <Button
                       size="small"
@@ -804,14 +816,18 @@ export function GameSettings({ config, onConfigChange, appUpdateInfo }) {
                       {t('settings.quarkDownload')}
                     </Button>
                   )}
+                  {BAIDU_URL && (
+                    <Button
+                      size="small"
+                      icon={<Link24Regular />}
+                      onClick={() => openUrl(BAIDU_URL)}
+                      disabled={downloading || ghResolving}
+                    >
+                      {t('settings.baiduDownload')}
+                    </Button>
+                  )}
                 </>
-              ) : pendingUpdate ? (
-                <Text className={styles.noUpdate}>{t('settings.updateOnNextStart')}</Text>
-              ) : updateInfo?.error ? (
-                <Text className={styles.noUpdate}>{t('settings.checkFailed', { msg: updateInfo.error })}</Text>
-              ) : updateInfo ? (
-                <span className={styles.noUpdate}>{t('settings.alreadyLatest')}</span>
-              ) : null}
+              )}
             </div>
           </div>
           {/* 下载进度与网络报错：换行显示在更新按钮行下方 */}
