@@ -1,10 +1,11 @@
 name: Build & Release
 
-# 一次 tag 同时产出 Windows exe 与 Android arm64 APK。
-# workflow_dispatch 默认只跑 preflight，用于发版前检查 Secrets / 版本 / 签名材料；
-# 显式传 dry_run=false 才会构建，正式发版仍建议走 v* tag。
+# push main 即触发完整发版（Windows exe + Android arm64 APK）。
+# 版本由 pre-commit hook 每次提交自动递增；推 v* tag 仍可单独触发。
+# workflow_dispatch 默认只跑 preflight，显式传 dry_run=false 才会构建。
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
     inputs:
