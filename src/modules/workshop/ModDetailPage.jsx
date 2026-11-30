@@ -1175,7 +1175,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         </DialogSurface>
       </Dialog>
 
-      <FloatingActions collapsed={chromeCollapsed} items={[
+      <FloatingActions peek={!isNarrow} collapsed={chromeCollapsed} items={[
         { key: 'back', icon: <ArrowLeft24Regular />, onClick: onBack },
         { key: 'like', icon: isLiked ? <Heart24Filled /> : <Heart24Regular />, appearance: isLiked ? 'primary' : 'outline', onClick: handleLikeToggle, disabled: likeBusy, label: String(likeCount), style: isLiked ? { color: tokens.colorPaletteRedForeground1 } : undefined },
         ...(user && canEdit ? [{ key: 'edit', icon: <Edit24Regular />, appearance: 'primary', onClick: () => onEdit?.(mod) }] : []),

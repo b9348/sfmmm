@@ -22,6 +22,7 @@ import PollBlock from './PollBlock'
 import BoostPanel from './BoostPanel'
 import { CreateDiscussionPage } from './CreateDiscussionPage'
 import { useMouseBackButton } from '../../hooks/useMouseBackButton'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
 
 const POLL_TYPE_LABELS = {
   single: 'discussion.pollSingle',
@@ -107,6 +108,8 @@ export function DiscussionDetailPage({ discussion, onBack, scrollToCommentId, on
   const { dispatchToast } = useToastController(BOTTOM_TOASTER_ID)
   // 灯箱预览：点击正文图片查看大图（与 CommentSection 同模式）
   const lightbox = useImageLightbox()
+  // 窄屏不启用空闲半收起：触屏没有 hover，缩一半只会让点击热区变小
+  const isNarrow = useMediaQuery('(max-width: 768px)')
 
   // 侧键返回：由 App 顶层的唯一监听分发过来，这里只声明「看不见时不接管」
   useMouseBackButton(onBack, { active: navActive })
@@ -287,7 +290,7 @@ export function DiscussionDetailPage({ discussion, onBack, scrollToCommentId, on
         />
       </div>
 
-      <FloatingActions items={[
+      <FloatingActions peek={!isNarrow} items={[
         { key: 'back', icon: <ArrowLeft24Regular />, onClick: onBack },
         {
           key: 'like',
