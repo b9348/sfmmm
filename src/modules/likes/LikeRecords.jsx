@@ -21,7 +21,7 @@ import ModDetailPage from '../workshop/ModDetailPage'
 import { ModCard } from '../workshop/ModCard'
 import { DiscussionCard } from '../workshop/DiscussionCard'
 import DiscussionDetailPage from '../workshop/DiscussionDetailPage'
-import { AsyncView, LoginCard, EmptyState, ItemsPerRowControl } from '../../components'
+import { AsyncView, LoginCard, EmptyState, ItemsPerRowControl, FloatingActions } from '../../components'
 import { enterView, leaveView } from '../../utils/navHistory'
 
 const useStyles = makeStyles({
@@ -349,6 +349,25 @@ export function LikeRecords({ panel, visible = true }) {
           </div>
         </div>
       )}
+      {/* 与通知面板一致：右下角悬浮刷新 + 数据库信号灯 */}
+      <FloatingActions
+        items={[
+          {
+            key: 'refresh',
+            icon: <ArrowClockwise24Regular />,
+            onClick: () => {
+              // 点赞 tab 有两个独立查询（模组 + 讨论帖）；评分 tab 只有评分查询
+              if (panel === 'rated') refreshRated()
+              else {
+                refreshLiked()
+                refreshLikedDiscussions()
+              }
+            },
+            disabled: panel === 'rated' ? ratedLoading : (likedLoading || likedDiscussionsLoading),
+            label: t('workshop.refresh'),
+          },
+        ]}
+      />
     </div>
   )
 }

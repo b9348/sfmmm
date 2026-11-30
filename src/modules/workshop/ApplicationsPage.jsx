@@ -173,12 +173,16 @@ export default function ApplicationsPage({ onNavigate, panel, visible = true }) 
   const [notifOfflineAt, setNotifOfflineAt] = useState(null)
   // 已消费到的推送序号；null=尚未建立基线（首次可见时只对齐，不重复拉取）
   const lastNotifySeq = useRef(null)
+  // 请求代次：静默刷新不锁按钮，可能与手动刷新并发；过期响应直接丢弃，避免旧数据覆盖新数据
+  const notifFetchSeq = useRef(0)
+  const appFetchSeq = useRef(0)
 
   const PAGE_SIZE = 20
 
-  const fetchPendingApps = useCallback(async () => {
+  const fetchPendingApps = useCallback(async (silent = false) => {
     if (!user) return
-    setLoadingApps(true)
+    const seq = ++appFetchSeq.current
+    if (!silent) setLoadingApps(true)
     try {
       const res = await listApplications({
         user_id: user.user_id,
@@ -187,24 +191,29 @@ export default function ApplicationsPage({ onNavigate, panel, visible = true }) 
         page: appPage,
         page_size: PAGE_SIZE,
       })
+      if (seq !== appFetchSeq.current) return
       setApps(res.applications || [])
       setTotalApps(res.total || 0)
     } catch {
+      if (seq !== appFetchSeq.current) return
       setApps([])
     } finally {
-      setLoadingApps(false)
+      if (!silent) setLoadingApps(false)
     }
   }, [user, appPage])
 
-  const fetchNotifs = useCallback(async () => {
+  // silent：推送回环/已读同步触发的静默刷新，不切 loading，避免列表整棵卸载重建
+  const fetchNotifs = useCallback(async (silent = false) => {
     if (!user) return
-    setLoadingNotifs(true)
+    const seq = ++notifFetchSeq.current
+    if (!silent) setLoadingNotifs(true)
     try {
       const res = await getMyNotifications({
         user_id: user.user_id,
         page: notifPage,
         page_size: PAGE_SIZE,
       })
+      if (seq !== notifFetchSeq.current) return
       setNotifs(res.items || [])
       setTotalNotifs(res.total || 0)
       setNotifOfflineAt(null)
@@ -217,6 +226,7 @@ export default function ApplicationsPage({ onNavigate, panel, visible = true }) 
         await saveNotificationsToCache(user.user_id, res.items || [])
       }
     } catch (e) {
+      if (seq !== notifFetchSeq.current) return
       console.error('getMyNotifications failed', e)
       // 网络失败时回退展示本地缓存的历史通知（与创意工坊缓存优先策略一致）
       const { items, cachedAt } = await loadNotificationsFromCache(user.user_id)
@@ -231,7 +241,7 @@ export default function ApplicationsPage({ onNavigate, panel, visible = true }) 
         setNotifOfflineAt(null)
       }
     } finally {
-      setLoadingNotifs(false)
+      if (!silent) setLoadingNotifs(false)
     }
   }, [user, notifPage])
 
@@ -285,15 +295,18 @@ export default function ApplicationsPage({ onNavigate, panel, visible = true }) 
     if (notifySeq === lastNotifySeq.current) return
     lastNotifySeq.current = notifySeq
     // 有意行为：推送驱动的数据刷新，与上面「回到可见」同规则
+    // 服务端把标记已读广播回发起端（read_sync），这里静默刷新，避免又一次 loading 闪烁
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (panel === 'notifs' && notifPage === 1) fetchNotifs()
-    if (panel === 'apps') fetchPendingApps()
+    if (panel === 'notifs' && notifPage === 1) fetchNotifs(true)
+    if (panel === 'apps') fetchPendingApps(true)
   }, [notifySeq, visible, isLoggedIn, user, panel, notifPage, fetchNotifs, fetchPendingApps])
 
   const handleApprove = async (appId) => {
     try {
       await handleApplication({ author_id: user.user_id, app_id: appId, action: 'approve' })
-      fetchPendingApps()
+      // 审批后该申请不再属于 pending，本地移除，避免整表重拉打断列表
+      setApps((prev) => prev.filter((a) => a.id !== appId))
+      setTotalApps((prev) => Math.max(0, prev - 1))
     } catch (e) {
       alert(e.message)
     }
@@ -302,7 +315,8 @@ export default function ApplicationsPage({ onNavigate, panel, visible = true }) 
   const handleDeny = async (appId) => {
     try {
       await handleApplication({ author_id: user.user_id, app_id: appId, action: 'deny' })
-      fetchPendingApps()
+      setApps((prev) => prev.filter((a) => a.id !== appId))
+      setTotalApps((prev) => Math.max(0, prev - 1))
     } catch (e) {
       alert(e.message)
     }
@@ -313,7 +327,7 @@ export default function ApplicationsPage({ onNavigate, panel, visible = true }) 
       await markRead({ user_id: user.user_id, target_type: 'notification' })
       // 已读状态同步回写本地缓存（entity/ids 传空 = 缓存中该用户全部通知）
       markNotificationsReadInCache(user.user_id, null, null)
-      fetchNotifs()
+      setNotifs((prev) => prev.map((n) => ({ ...n, is_read: true })))
       refreshUnread(user.user_id)
     } catch (e) {
       alert(e.message)
@@ -401,6 +415,18 @@ export default function ApplicationsPage({ onNavigate, panel, visible = true }) 
 
             <Pagination page={appPage} totalPages={totalAppPages} onChange={(p) => setAppPage(p)} />
           </div>
+          {/* 与通知面板一致：右下角悬浮刷新 + 数据库信号灯 */}
+          <FloatingActions
+            items={[
+              {
+                key: 'refresh',
+                icon: <ArrowClockwise24Regular />,
+                onClick: () => fetchPendingApps(),
+                disabled: loadingApps,
+                label: t('workshop.refresh'),
+              },
+            ]}
+          />
         </div>
       )}
 
@@ -552,7 +578,7 @@ export default function ApplicationsPage({ onNavigate, panel, visible = true }) 
               {
                 key: 'refresh',
                 icon: <ArrowClockwise24Regular />,
-                onClick: fetchNotifs,
+                onClick: () => fetchNotifs(),
                 disabled: loadingNotifs,
                 label: t('workshop.refresh'),
               },

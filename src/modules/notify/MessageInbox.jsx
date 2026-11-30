@@ -19,7 +19,7 @@ import { Mail24Regular, ArrowClockwise24Regular } from '@fluentui/react-icons'
 import { useAuth } from '../../contexts/useAuth'
 import { useNotification } from '../../contexts/NotificationContext'
 import { getMyMessages, markMessageRead } from '../../services/workshopApi'
-import { EmptyState, Pagination } from '../../components'
+import { EmptyState, Pagination, FloatingActions } from '../../components'
 
 const PAGE_SIZE = 20
 
@@ -211,7 +211,7 @@ export function MessageInbox({ visible = true }) {
           size="small"
           appearance="subtle"
           icon={<ArrowClockwise24Regular />}
-          onClick={fetchMessages}
+          onClick={() => fetchMessages()}
           disabled={loading || !isLoggedIn}
         >
           {t('inbox.refresh')}
@@ -305,6 +305,18 @@ export function MessageInbox({ visible = true }) {
           </DialogBody>
         </DialogSurface>
       </Dialog>
+      {/* 与通知面板一致：右下角悬浮刷新 + 数据库信号灯 */}
+      <FloatingActions
+        items={[
+          {
+            key: 'refresh',
+            icon: <ArrowClockwise24Regular />,
+            onClick: () => fetchMessages(),
+            disabled: loading || !isLoggedIn,
+            label: t('inbox.refresh'),
+          },
+        ]}
+      />
     </div>
   )
 }
