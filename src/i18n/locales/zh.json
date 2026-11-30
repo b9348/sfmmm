@@ -530,10 +530,15 @@
     "currentVersion": "当前版本：v{{version}}，点击\"检测更新\"从服务器获取最新版本",
     "language": "界面语言",
     "languageDesc": "选择应用程序的显示语言（保存后重启生效）",
+    "apiLine": "接口线路",
+    "apiLineDesc": "云接口访问线路；首次启动自动选择可用且最快的一条并记住，之后不再检测",
+    "apiLineAuto": "自动（首次测速）",
+    "apiLineN": "线路 {{n}}",
+    "apiLineActive": "当前生效：{{line}}",
     "cdnMode": "资源加速",
     "cdnModeDesc": "图床资源下载线路（线路 2/3 与主域名指向同一资源库）；自动模式按启动测速选择最快的域名",
     "cdnModeAuto": "自动（测速更快）",
-    "cdnModePrimary": "主域名（直连）",
+    "cdnModeLine": "线路 {{n}}",
     "dbLine": "数据库线路",
     "dbLineDesc": "云端数据库访问线路；自动模式在能连上香港服务器时由其代理查询，连不上会自动回退直连",
     "dbLineAuto": "自动（可达则经香港）",
@@ -550,9 +555,7 @@
     "dbLineReprobe": "重新检测",
     "aboutTitle": "关于",
     "aboutDesc": "欢迎提交 Issue 和反馈，帮助我们改进这个工具。",
-    "openGitHub": "打开 GitHub 仓库",
-    "cdnModeLine2": "线路 2",
-    "cdnModeLine3": "线路 3"
+    "openGitHub": "打开 GitHub 仓库"
   },
   "workshop": {
     "cloud": "云",

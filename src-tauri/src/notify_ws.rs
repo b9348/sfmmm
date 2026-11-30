@@ -231,6 +231,8 @@ async fn supervisor() {
 }
 
 async fn run_once() -> Result<ConnEnd, String> {
+    // 长连接也必须走已解析的线路（首次启动会在这里等待一次探测）
+    crate::api::ensure_line().await;
     let url = ws_url()?;
     let token = crate::api::token_snapshot().ok_or_else(|| "无登录令牌".to_string())?;
 

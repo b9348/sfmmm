@@ -530,10 +530,15 @@
     "currentVersion": "現在のバージョン：v{{version}}。「更新を確認」をクリックしてサーバーから最新バージョンを取得します。",
     "language": "表示言語",
     "languageDesc": "アプリケーションの表示言語を選択します（再起動後に完全に反映されます）",
+    "apiLine": "API 経路",
+    "apiLineDesc": "クラウド API の接続経路。初回起動時に利用可能で最速の経路を自動選択して記憶し、以降は再検出しません",
+    "apiLineAuto": "自動（初回のみ計測）",
+    "apiLineN": "経路 {{n}}",
+    "apiLineActive": "現在の経路：{{line}}",
     "cdnMode": "リソースアクセラレーション",
     "cdnModeDesc": "画像ホストリソースのダウンロード経路（ライン 2/3 はメインと同じ内容）。自動モードは起動時の速度テストで速いドメインを選択します",
     "cdnModeAuto": "自動（速度テストで高速）",
-    "cdnModePrimary": "メイン（直接）",
+    "cdnModeLine": "ライン {{n}}",
     "dbLine": "データベース経路",
     "dbLineDesc": "クラウドデータベースへのアクセス経路。自動モードでは香港サーバーに接続できる場合はそれを経由し、接続できない場合は直接接続に切り替わります",
     "dbLineAuto": "自動（接続可能なら香港経由）",
@@ -550,9 +555,7 @@
     "dbLineReprobe": "再計測",
     "aboutTitle": "について",
     "aboutDesc": "Issue やフィードバックをお送りいただき、このツールの改善にご協力ください。",
-    "openGitHub": "GitHub リポジトリを開く",
-    "cdnModeLine2": "ライン 2",
-    "cdnModeLine3": "ライン 3"
+    "openGitHub": "GitHub リポジトリを開く"
   },
   "workshop": {
     "cloud": "クラウド",

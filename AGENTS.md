@@ -23,9 +23,9 @@ Axum 服务端（另一个仓库）
 
 客户端只放公开/发布脚本配置，任何密钥都不进本仓：
 
-- `src-tauri/.env`（参考 `.env.example`）：`IMGBED_URL`、`IMGBED_MIRROR_URL`、`GITHUB_REPO`、`DESKTOP_XPORT_KEY`（`/api/user/rpc` 传输信封密钥，构建期经 `build.rs` 以 `cargo:rustc-env` 注入二进制）。缺失时 `src-tauri/src/xport.rs` 会 warn 并禁用传输加密，服务端对明文请求仍兼容。
+- `src-tauri/.env`（参考 `.env.example`）：`IMGBED_URL`、`IMGBED_MIRROR_URL`（可逗号分隔多域）、`GITHUB_REPO`、`DESKTOP_XPORT_KEY`（`/api/user/rpc` 传输信封密钥，构建期经 `build.rs` 以 `cargo:rustc-env` 注入二进制）。缺失时 `src-tauri/src/xport.rs` 会 warn 并禁用传输加密，服务端对明文请求仍兼容。
 - 根目录 `.env`：`VITE_LATEST_URL`（前端更新检查）。
-- `SFMMM_API_BASE` 可在运行时覆盖服务端基址；`SFMMM_OFFLINE=1` 让所有云调用直接失败并回退本地缓存。
+- `SFMMM_API_BASE`（线路 1）、`SFMMM_API_BASE_ALT`（线路 2）、`SFMMM_API_BASE_IP`（线路 3，裸 IP 直连）构成接口多线路：配置 2 条以上时客户端首次启动并行探测 `/health`，可用且最快者生效并落盘到配置目录的 `api_line`，之后不再探测（设置页可手动切换）；只配置线路 1 时行为与以前一致。运行时同名环境变量可覆盖构建期注入值；`SFMMM_OFFLINE=1` 让所有云调用直接失败并回退本地缓存。
 - 数据库、图床令牌、加密密钥只属于 AxumVue 仓的 `server/.env`，本仓不应出现。
 
 ## 开发与构建

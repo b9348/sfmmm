@@ -81,6 +81,8 @@ jobs:
         env:
           SFMMM_PUBLIC_BASE_URL: ${{ secrets.SFMMM_PUBLIC_BASE_URL }}
           SFMMM_API_BASE: ${{ secrets.SFMMM_API_BASE }}
+          SFMMM_API_BASE_ALT: ${{ secrets.SFMMM_API_BASE_ALT }}
+          SFMMM_API_BASE_IP: ${{ secrets.SFMMM_API_BASE_IP }}
           DESKTOP_XPORT_KEY: ${{ secrets.DESKTOP_XPORT_KEY }}
           IMGBED_URL: ${{ secrets.IMGBED_URL }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
@@ -198,8 +200,11 @@ jobs:
         env:
           SFMMM_PUBLIC_BASE_URL: ${{ secrets.SFMMM_PUBLIC_BASE_URL }}
           SFMMM_API_BASE: ${{ secrets.SFMMM_API_BASE }}
+          SFMMM_API_BASE_ALT: ${{ secrets.SFMMM_API_BASE_ALT }}
+          SFMMM_API_BASE_IP: ${{ secrets.SFMMM_API_BASE_IP }}
           DESKTOP_XPORT_KEY: ${{ secrets.DESKTOP_XPORT_KEY }}
           IMGBED_URL: ${{ secrets.IMGBED_URL }}
+          IMGBED_MIRROR_URL: ${{ secrets.IMGBED_MIRROR_URL }}
           VITE_LANZOU_BEPINEX: ${{ secrets.VITE_LANZOU_BEPINEX }}
           VITE_LANZOU_V2: ${{ secrets.VITE_LANZOU_V2 }}
           VITE_LANZOU_FONT: ${{ secrets.VITE_LANZOU_FONT }}
@@ -219,7 +224,16 @@ jobs:
             printf 'SFMMM_API_BASE=%s\n' "$API_BASE"
             printf 'DESKTOP_XPORT_KEY=%s\n' "$DESKTOP_XPORT_KEY"
             printf 'IMGBED_URL=%s\n' "$IMGBED"
+            if [ -n "${IMGBED_MIRROR_URL:-}" ]; then
+              printf 'IMGBED_MIRROR_URL=%s\n' "${IMGBED_MIRROR_URL}"
+            fi
             printf 'GITHUB_REPO=%s\n' "$GITHUB_REPO"
+            if [ -n "${SFMMM_API_BASE_ALT:-}" ]; then
+              printf 'SFMMM_API_BASE_ALT=%s\n' "${SFMMM_API_BASE_ALT%/}"
+            fi
+            if [ -n "${SFMMM_API_BASE_IP:-}" ]; then
+              printf 'SFMMM_API_BASE_IP=%s\n' "${SFMMM_API_BASE_IP%/}"
+            fi
           } > src-tauri/.env
           {
             printf 'VITE_LATEST_URL=%s\n' "${IMGBED}/file/sfm/installer/latest.json"
@@ -336,8 +350,11 @@ jobs:
         env:
           SFMMM_PUBLIC_BASE_URL: ${{ secrets.SFMMM_PUBLIC_BASE_URL }}
           SFMMM_API_BASE: ${{ secrets.SFMMM_API_BASE }}
+          SFMMM_API_BASE_ALT: ${{ secrets.SFMMM_API_BASE_ALT }}
+          SFMMM_API_BASE_IP: ${{ secrets.SFMMM_API_BASE_IP }}
           DESKTOP_XPORT_KEY: ${{ secrets.DESKTOP_XPORT_KEY }}
           IMGBED_URL: ${{ secrets.IMGBED_URL }}
+          IMGBED_MIRROR_URL: ${{ secrets.IMGBED_MIRROR_URL }}
           VITE_LANZOU_BEPINEX: ${{ secrets.VITE_LANZOU_BEPINEX }}
           VITE_LANZOU_V2: ${{ secrets.VITE_LANZOU_V2 }}
           VITE_LANZOU_FONT: ${{ secrets.VITE_LANZOU_FONT }}
@@ -357,7 +374,16 @@ jobs:
             printf 'SFMMM_API_BASE=%s\n' "$API_BASE"
             printf 'DESKTOP_XPORT_KEY=%s\n' "$DESKTOP_XPORT_KEY"
             printf 'IMGBED_URL=%s\n' "$IMGBED"
+            if [ -n "${IMGBED_MIRROR_URL:-}" ]; then
+              printf 'IMGBED_MIRROR_URL=%s\n' "${IMGBED_MIRROR_URL}"
+            fi
             printf 'GITHUB_REPO=%s\n' "$GITHUB_REPO"
+            if [ -n "${SFMMM_API_BASE_ALT:-}" ]; then
+              printf 'SFMMM_API_BASE_ALT=%s\n' "${SFMMM_API_BASE_ALT%/}"
+            fi
+            if [ -n "${SFMMM_API_BASE_IP:-}" ]; then
+              printf 'SFMMM_API_BASE_IP=%s\n' "${SFMMM_API_BASE_IP%/}"
+            fi
           } > src-tauri/.env
           {
             printf 'VITE_LATEST_URL=%s\n' "${IMGBED}/file/sfm/installer/latest.json"

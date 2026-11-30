@@ -234,6 +234,9 @@ pub fn run() {
             // 资源线路（图床双域名测速/切换）
             db::cdn::cdn_status,
             db::cdn::cdn_set_mode,
+            // 接口线路（主域名 / 备用域名，首次探测后固定）
+            api::api_line_status,
+            api::api_line_set,
             // 数据库线路（直连云库 / 经香港中继）
             db::db_line_status,
             db::db_line_set,

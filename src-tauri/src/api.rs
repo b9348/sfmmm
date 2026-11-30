@@ -6,10 +6,11 @@
 //! 通过 Tauri command 间接使用，拿不到令牌本身。
 
 use serde::de::DeserializeOwned;
+use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
 use crate::db::{db_err, ApiResponse, DbErrorKind};
@@ -80,22 +81,139 @@ fn upload_http() -> &'static reqwest::Client {
     })
 }
 
-/// 云 API 基址：运行时 `SFMMM_API_BASE` 优先，其次构建期注入的同名变量；都为空返回空串。
-/// 这样仓库/文档里不再出现真实域名，用自己的服务端只需在 `.env` 里填一次。
-pub fn base_url() -> String {
-    let pick = |raw: String| {
-        let t = raw.trim().trim_end_matches('/').to_string();
-        if t.is_empty() { None } else { Some(t) }
-    };
-    std::env::var("SFMMM_API_BASE")
-        .ok()
-        .and_then(pick)
-        .or_else(|| option_env!("SFMMM_API_BASE").and_then(|s| pick(s.to_string())))
-        .unwrap_or_default()
+// ── 接口线路（多域名 + IP 直连）──────────────────────────────
+//
+// 运营商会按域名拦截（同一 IP 直连正常），所以默认配多条线路：主域名 + 若干备用域名 +
+// 裸 IP 直连，全部指向同一服务端。首次需要基址时并行探测一次 `/health`，可用且最快者
+// 生效并落盘到配置目录的 `api_line`（与 `api_token` 同一套机制）；之后启动直接沿用，
+// 不再探测。设置页可手动固定线路。
+//
+// 配置（线路 2..N 逗号分隔，去重保序）：
+//   SFMMM_API_BASE      线路 1（主基址）
+//   SFMMM_API_BASE_ALT  备用域名列表
+//   SFMMM_API_BASE_IP   裸 IP 直连（服务端证书需含 IP SAN）
+
+const LINE_FILE: &str = "api_line";
+/// 单路探测超时：被拦截的域名会一直挂到超时，不能套用正常请求的 15s 连接超时。
+const PROBE_TIMEOUT: Duration = Duration::from_millis(2500);
+
+#[derive(Clone, Default)]
+struct LineState {
+    /// 生效线路基址；None = 尚未解析（按第一条线路兜底）
+    active: Option<String>,
+    /// 选择来源："auto"（首轮探测）或具体基址（用户手动固定）
+    source: Option<String>,
+    /// 首轮探测延迟（毫秒），按基址记录，仅供设置页展示
+    latency: Vec<(String, Option<u64>)>,
 }
 
-/// 取基址，未配置时给出可操作的错误（不再拼出相对 URL 让 reqwest 报天书）。
-fn require_base() -> Result<String, String> {
+static LINE: OnceLock<RwLock<LineState>> = OnceLock::new();
+static LINE_RESOLVED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+
+fn line_state() -> &'static RwLock<LineState> {
+    LINE.get_or_init(|| RwLock::new(LineState::default()))
+}
+
+fn clean_base(raw: &str) -> Option<String> {
+    let t = raw.trim().trim_end_matches('/');
+    if t.is_empty() {
+        None
+    } else {
+        Some(t.to_string())
+    }
+}
+
+/// 运行时环境变量优先，其次构建期注入值；空值视为未配置。
+fn env_value(name: &str, builtin: Option<&'static str>) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| builtin.map(str::to_string))
+}
+
+fn split_bases(raw: &str) -> Vec<String> {
+    raw.split(',').filter_map(clean_base).collect()
+}
+
+fn push_unique(list: &mut Vec<String>, base: String) {
+    if !list.iter().any(|existing| existing == &base) {
+        list.push(base);
+    }
+}
+
+/// 已配置的线路基址，顺序：线路 1 → 备用域名（按配置顺序）→ IP 直连。
+pub fn configured_bases() -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(raw) = env_value("SFMMM_API_BASE", option_env!("SFMMM_API_BASE")) {
+        for base in split_bases(&raw) {
+            push_unique(&mut out, base);
+        }
+    }
+    if let Some(raw) = env_value("SFMMM_API_BASE_ALT", option_env!("SFMMM_API_BASE_ALT")) {
+        for base in split_bases(&raw) {
+            push_unique(&mut out, base);
+        }
+    }
+    if let Some(raw) = env_value("SFMMM_API_BASE_IP", option_env!("SFMMM_API_BASE_IP")) {
+        for base in split_bases(&raw) {
+            push_unique(&mut out, base);
+        }
+    }
+    out
+}
+
+/// 日志/展示用的短名：域名（或 IP）。
+fn describe_base(base: &str) -> String {
+    reqwest::Url::parse(base)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_string))
+        .unwrap_or_else(|| base.to_string())
+}
+
+/// 当前生效线路（未解析时按第一条线路兜底），用于日志。
+fn current_base() -> String {
+    base_url()
+}
+
+fn set_active(base: &str, source: &str) {
+    if let Ok(mut state) = line_state().write() {
+        state.active = Some(base.to_string());
+        state.source = Some(source.to_string());
+    }
+}
+
+fn record_latency(results: &[(String, Option<u64>)]) {
+    if let Ok(mut state) = line_state().write() {
+        state.latency = results.to_vec();
+    }
+}
+
+fn persist_line(base: &str) {
+    let Some(dir) = CONFIG_DIR.get() else { return };
+    if let Err(e) = std::fs::write(dir.join(LINE_FILE), base) {
+        log::warn!("[api] 保存线路选择失败: {e}");
+    }
+}
+
+fn clear_persisted_line() {
+    if let Some(dir) = CONFIG_DIR.get() {
+        let _ = std::fs::remove_file(dir.join(LINE_FILE));
+    }
+}
+
+/// 云 API 基址：当前生效线路，未解析或该线路已不在配置里时回落到第一条线路。
+pub fn base_url() -> String {
+    let bases = configured_bases();
+    let active = line_state().read().ok().and_then(|state| state.active.clone());
+    match active {
+        Some(base) if bases.iter().any(|b| b == &base) => base,
+        _ => bases.into_iter().next().unwrap_or_default(),
+    }
+}
+
+/// 取基址；首次调用会先解析线路（探测一次），未配置时给出可操作的错误。
+async fn require_base() -> Result<String, String> {
+    ensure_line().await;
     let base = base_url();
     if base.is_empty() {
         return Err(db_err(
@@ -104,6 +222,164 @@ fn require_base() -> Result<String, String> {
         ));
     }
     Ok(base)
+}
+
+/// 确保线路已解析：已落盘/已切换过则直接返回，否则探测一次；并发调用共享同一结果。
+pub async fn ensure_line() {
+    LINE_RESOLVED
+        .get_or_init(|| async {
+            if line_state()
+                .read()
+                .map(|state| state.active.is_some())
+                .unwrap_or(false)
+            {
+                return; // init() 已从 api_line 恢复（或本会话已手选）
+            }
+            apply_auto().await;
+        })
+        .await;
+}
+
+/// 自动模式：只有一条线路时不探测，多条时并行测速。
+async fn apply_auto() {
+    let bases = configured_bases();
+    match bases.len() {
+        0 => {}
+        1 => set_active(&bases[0], "auto"),
+        _ => probe_and_apply().await,
+    }
+}
+
+async fn probe_health(client: &reqwest::Client, base: &str) -> Option<u64> {
+    let start = std::time::Instant::now();
+    let ok = client
+        .get(format!("{base}/health"))
+        .timeout(PROBE_TIMEOUT)
+        .send()
+        .await
+        .map(|resp| resp.status().is_success())
+        .unwrap_or(false);
+    ok.then(|| start.elapsed().as_millis() as u64)
+}
+
+/// 并行探测全部线路：可用且最快者生效并落盘；全失败保持线路 1 且不落盘（下次启动重试）。
+async fn probe_and_apply() {
+    let bases = configured_bases();
+    let client = http();
+    let results: Vec<(String, Option<u64>)> = futures_util::future::join_all(
+        bases
+            .iter()
+            .map(|base| async move { (base.clone(), probe_health(client, base).await) }),
+    )
+    .await;
+    let best = pick_best(&results);
+    log::info!(
+        "[api] 线路探测：{} → {}",
+        results
+            .iter()
+            .map(|(base, ms)| format!("{}={}", describe_base(base), fmt_ms(*ms)))
+            .collect::<Vec<_>>()
+            .join("，"),
+        match &best {
+            Some(base) => format!("使用 {}", describe_base(base)),
+            None => "全部不可用，保持线路 1".to_string(),
+        }
+    );
+    record_latency(&results);
+    if let Some(base) = best {
+        set_active(&base, "auto");
+        persist_line(&base);
+    }
+}
+
+fn fmt_ms(ms: Option<u64>) -> String {
+    ms.map(|v| format!("{v}ms"))
+        .unwrap_or_else(|| "不可用".to_string())
+}
+
+/// 从探测结果里挑最快且成功的线路（并列时保持列表顺序，即优先线路 1）。
+fn pick_best(results: &[(String, Option<u64>)]) -> Option<String> {
+    results
+        .iter()
+        .filter_map(|(base, ms)| ms.map(|ms| (base.clone(), ms)))
+        .min_by_key(|(_, ms)| *ms)
+        .map(|(base, _)| base)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiLineEntry {
+    /// 线路基址（也是持久化与切换时使用的标识）
+    pub base: String,
+    /// 展示用域名 / IP
+    pub host: String,
+    pub latency_ms: Option<u64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiLineStatus {
+    /// 选择来源："auto" 或具体基址
+    pub mode: String,
+    /// 当前生效线路基址
+    pub active: String,
+    pub entries: Vec<ApiLineEntry>,
+}
+
+fn line_status() -> ApiLineStatus {
+    let state = line_state().read().map(|s| s.clone()).unwrap_or_default();
+    let bases = configured_bases();
+    let active = state
+        .active
+        .clone()
+        .filter(|base| bases.iter().any(|b| b == base))
+        .or_else(|| bases.first().cloned())
+        .unwrap_or_default();
+    let entries = bases
+        .iter()
+        .map(|base| ApiLineEntry {
+            base: base.clone(),
+            host: describe_base(base),
+            latency_ms: state
+                .latency
+                .iter()
+                .find(|(b, _)| b == base)
+                .and_then(|(_, ms)| *ms),
+        })
+        .collect();
+    ApiLineStatus {
+        mode: state.source.unwrap_or_else(|| "auto".to_string()),
+        active,
+        entries,
+    }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn api_line_status() -> ApiLineStatus {
+    ensure_line().await;
+    line_status()
+}
+
+/// 手动切换接口线路：`auto` 重新探测一次；其它值必须是已配置的线路基址。
+#[tauri::command(rename_all = "snake_case")]
+pub async fn api_line_set(mode: String) -> Result<ApiLineStatus, String> {
+    if mode == "auto" {
+        log::info!("[api] 重新测速线路（手动选择自动）");
+        clear_persisted_line();
+        apply_auto().await;
+    } else {
+        if !configured_bases().iter().any(|base| base == &mode) {
+            return Err(format!("未配置该线路: {mode}"));
+        }
+        log::info!(
+            "[api] 手动切换线路: {} → {}",
+            describe_base(&current_base()),
+            describe_base(&mode)
+        );
+        set_active(&mode, &mode);
+        persist_line(&mode);
+    }
+    Ok(line_status())
 }
 
 /// 启动时调用：记录配置目录并恢复上次保存的令牌。
@@ -115,6 +391,17 @@ pub fn init(config_dir: PathBuf) {
         let token = token.trim().to_string();
         if !token.is_empty() {
             *token_slot().lock().unwrap_or_else(|e| e.into_inner()) = Some(token);
+        }
+    }
+    // 上次选定的接口线路：只认仍然配置着的线路，否则下次请求时重新探测
+    if let Ok(raw) = std::fs::read_to_string(config_dir.join(LINE_FILE)) {
+        let saved = raw.trim();
+        if !saved.is_empty() && configured_bases().iter().any(|base| base == saved) {
+            set_active(saved, saved);
+            log::info!("[api] 沿用已保存的线路: {}", describe_base(saved));
+        } else if !saved.is_empty() {
+            // 这条线路在这个构建里已经不存在（换过服务端配置）：丢掉旧选择，下次重新探测
+            clear_persisted_line();
         }
     }
 }
@@ -206,7 +493,7 @@ pub async fn rpc_raw_etag(
     if crate::db::offline_dev() {
         return Err(crate::db::offline_dev_err());
     }
-    let url = format!("{}/rpc/{command}", require_base()?);
+    let url = format!("{}/rpc/{command}", require_base().await?);
     // 传输信封：密钥可用时请求体整体加密；信封本身即「新版客户端」能力标记，
     // 服务端据此决定是否加密响应（旧版客户端始终收到明文，完全兼容）。
     let body = crate::xport::seal_args(&args).unwrap_or_else(|| args.clone());
@@ -312,7 +599,7 @@ pub async fn rpc_data<T: DeserializeOwned>(command: &str, args: Value) -> Result
 
 /// 校验服务端健康状态（信号灯 / 诊断用）。
 pub async fn health() -> Result<Value, String> {
-    let url = format!("{}/health", require_base()?);
+    let url = format!("{}/health", require_base().await?);
     let resp = http().get(url).send().await.map_err(|e| {
         db_err(
             DbErrorKind::Network,
@@ -361,7 +648,7 @@ async fn upload_file_direct(
     total: u64,
     on_progress: Option<UploadProgressFn>,
 ) -> Result<Option<ApiResponse>, String> {
-    let base = require_base()?;
+    let base = require_base().await?;
     let payload = serde_json::json!({ "name": file_name, "size": total, "folder": folder });
     let mut req = upload_http()
         .post(format!("{base}/upload/presign"))
@@ -459,7 +746,7 @@ async fn upload_file_direct(
 
 /// 直传失败/取消时尽力清理服务端预占与半成品对象（失败不影响主流程报错）。
 async fn abandon_direct_upload(object_key: &str) {
-    let Ok(base) = require_base() else {
+    let Ok(base) = require_base().await else {
         return;
     };
     let mut req = upload_http()
@@ -542,7 +829,7 @@ pub async fn upload_file(
     }
     let form = form.part("file", part);
 
-    let url = format!("{}/upload", require_base()?);
+    let url = format!("{}/upload", require_base().await?);
     let mut req = upload_http().post(url).multipart(form);
     if let Some(tok) = token() {
         req = req.bearer_auth(tok);
@@ -628,5 +915,55 @@ mod tests {
         let version_part = cli.split(|c: char| c == ' ' || c == '(').next().unwrap_or("");
         assert!(version_part.starts_with("sfmmm/"));
         assert!(!version_part.contains("cli"));
+    }
+
+    fn results(pairs: &[(&str, Option<u64>)]) -> Vec<(String, Option<u64>)> {
+        pairs.iter().map(|(base, ms)| (base.to_string(), *ms)).collect()
+    }
+
+    #[test]
+    fn pick_best_prefers_fastest_available() {
+        let best = pick_best(&results(&[("https://a", Some(300)), ("https://b", Some(120))]));
+        assert_eq!(best.as_deref(), Some("https://b"));
+    }
+
+    #[test]
+    fn pick_best_skips_unreachable_line() {
+        // 不可用的线路不参与比较，哪怕线路 1 很慢
+        let best = pick_best(&results(&[("https://a", Some(1800)), ("https://b", None)]));
+        assert_eq!(best.as_deref(), Some("https://a"));
+        // 并列时保持配置顺序（线路 1 优先）
+        let tie = pick_best(&results(&[("https://a", Some(200)), ("https://b", Some(200))]));
+        assert_eq!(tie.as_deref(), Some("https://a"));
+    }
+
+    #[test]
+    fn pick_best_handles_ip_direct_only() {
+        // 域名全被拦、只有 IP 直连可用（用文档保留地址，避免真实 IP 进仓库）
+        let best = pick_best(&results(&[
+            ("https://a.example", None),
+            ("https://b.example", None),
+            ("https://203.0.113.10", Some(2100)),
+        ]));
+        assert_eq!(best.as_deref(), Some("https://203.0.113.10"));
+    }
+
+    #[test]
+    fn pick_best_returns_none_when_all_fail() {
+        assert_eq!(pick_best(&results(&[("https://a", None), ("https://b", None)])), None);
+    }
+
+    #[test]
+    fn split_bases_trims_and_keeps_order() {
+        assert_eq!(
+            split_bases(" https://a/x/ , https://b/x ,, "),
+            vec!["https://a/x".to_string(), "https://b/x".to_string()]
+        );
+    }
+
+    #[test]
+    fn describe_base_returns_host() {
+        assert_eq!(describe_base("https://api.example.com/api/user"), "api.example.com");
+        assert_eq!(describe_base("https://203.0.113.10/api/user"), "203.0.113.10");
     }
 }

@@ -530,10 +530,15 @@
     "currentVersion": "Current version: v{{version}}. Click \"Check update\" to check for the latest version from the server.",
     "language": "Interface Language",
     "languageDesc": "Select the display language (restart required to take full effect)",
+    "apiLine": "API route",
+    "apiLineDesc": "Route used for cloud API calls. On first launch the app picks a working, fastest route and remembers it; no probing afterwards",
+    "apiLineAuto": "Auto (probe once)",
+    "apiLineN": "Route {{n}}",
+    "apiLineActive": "Active: {{line}}",
     "cdnMode": "Resource Acceleration",
     "cdnModeDesc": "Download route for image-host resources (lines 2/3 serve the same content as the primary domain); auto mode picks the fastest domain by startup speed test",
     "cdnModeAuto": "Auto (fastest by speed test)",
-    "cdnModePrimary": "Primary (direct)",
+    "cdnModeLine": "Route {{n}}",
     "dbLine": "Database Route",
     "dbLineDesc": "Route for cloud database access; auto mode proxies queries through the Hong Kong server when reachable, and falls back to a direct connection otherwise",
     "dbLineAuto": "Auto (via Hong Kong when reachable)",
@@ -550,9 +555,7 @@
     "dbLineReprobe": "Probe Again",
     "aboutTitle": "About",
     "aboutDesc": "Feel free to submit issues and feedback to help us improve this tool.",
-    "openGitHub": "Open GitHub Repository",
-    "cdnModeLine2": "Line 2",
-    "cdnModeLine3": "Line 3"
+    "openGitHub": "Open GitHub Repository"
   },
   "workshop": {
     "cloud": "Cloud",

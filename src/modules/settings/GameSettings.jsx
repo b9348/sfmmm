@@ -24,6 +24,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { getConfig, setConfig } from '../../services/dbHelper'
 import { getCdnStatus, setCdnMode } from '../../services/cdnApi'
+import { getApiLineStatus, setApiLineMode } from '../../services/apiLine'
 import { getLineStatus, setLineMode, probeLine, normalizeLineStatus } from '../../services/lineApi'
 import { hasNonAsciiPath } from '../../services/pathCheck'
 import { Acknowledgments } from './Acknowledgments'
@@ -521,8 +522,10 @@ export function GameSettings({ config, onConfigChange, appUpdateInfo }) {
   // 显示值来自启动时 initCdnMode 已拉取的 Rust 生效状态（含测速结论）；
   // 切换由 cdnApi.setCdnMode 落库 config.db 并即时应用，失败回滚 UI。
   const [cdnMode, setCdnModeState] = useState('auto')
+  const [cdnInfo, setCdnInfo] = useState(null)
   useEffect(() => {
     getCdnStatus().then((s) => {
+      setCdnInfo(s)
       if (s?.mode) setCdnModeState(s.mode)
     }).catch(() => {})
   }, [])
@@ -536,12 +539,42 @@ export function GameSettings({ config, onConfigChange, appUpdateInfo }) {
       setCdnModeState(prev)
     }
   }
-  const cdnModeOptions = [
-    { value: 'auto', label: t('settings.cdnModeAuto') },
-    { value: 'line2', label: t('settings.cdnModeLine2') },
-    { value: 'line3', label: t('settings.cdnModeLine3') },
-    { value: 'primary', label: t('settings.cdnModePrimary') },
-  ]
+  const cdnLines = cdnInfo?.entries || []
+  const cdnProbed = cdnLines.some((entry) => entry.latencyMs != null)
+  const cdnActiveIndex = Math.max(0, cdnLines.findIndex((entry) => entry.base === cdnInfo?.active))
+  // 只列可用线路（外加当前生效那条），域名不展示给用户
+  const cdnVisible = cdnProbed
+    ? cdnLines.filter((entry, index) => entry.latencyMs != null || index === cdnActiveIndex)
+    : cdnLines
+
+  // 接口线路：配置几条显示几条（.env 里的列表决定），首次启动由 Rust 探测并落盘，
+  // 这里只做展示与手选。只配置一条线路时整块不渲染。
+  const [apiLine, setApiLineInfo] = useState(null)
+  useEffect(() => {
+    getApiLineStatus().then((s) => setApiLineInfo(s)).catch(() => {})
+  }, [])
+  const handleApiLineChange = async (mode) => {
+    const prev = apiLine
+    setApiLineInfo((s) => (s ? { ...s, mode } : s))
+    try {
+      setApiLineInfo(await setApiLineMode(mode))
+    } catch (e) {
+      console.error('Failed to switch api line:', e)
+      setApiLineInfo(prev)
+    }
+  }
+  const apiLineEntries = apiLine?.entries || []
+  const apiLineActiveIndex = Math.max(
+    0,
+    apiLineEntries.findIndex((entry) => entry.base === apiLine?.active),
+  )
+  const apiLineLatency = apiLineEntries[apiLineActiveIndex]?.latencyMs
+  const apiLineProbed = apiLineEntries.some((entry) => entry.latencyMs != null)
+  // 测过速后只列可用线路（外加当前生效那条）；域名不暴露给用户，只显示线路编号
+  const apiLineVisible = apiLineProbed
+    ? apiLineEntries.filter((entry, index) => entry.latencyMs != null || index === apiLineActiveIndex)
+    : apiLineEntries
+  const apiLineName = (index) => t('settings.apiLineN', { n: index + 1 })
 
   // 数据库线路：'auto'（探测可达则经香港中继）/ 'direct'（强制直连云库）/ 'relay'（强制中继）。
   // 生效线路由 Rust 端决定（探测结论 + 冷却 + 用户偏好），前端只展示不推断：
@@ -616,21 +649,55 @@ export function GameSettings({ config, onConfigChange, appUpdateInfo }) {
 
       <Divider />
 
-      <div className={styles.item}>
-        <div className={styles.itemLabel}>
-          <Text className={styles.itemTitle}>{t('settings.cdnMode')}</Text>
-          <Text className={styles.itemDesc}>{t('settings.cdnModeDesc')}</Text>
-        </div>
-        <div className={styles.itemControl}>
-          <Select value={cdnMode} onChange={(e) => handleCdnModeChange(e.target.value)} style={{ width: '200px' }}>
-            {cdnModeOptions.map(opt => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      {apiLineEntries.length > 1 && (
+        <>
+          <div className={styles.item}>
+            <div className={styles.itemLabel}>
+              <Text className={styles.itemTitle}>{t('settings.apiLine')}</Text>
+              <Text className={styles.itemDesc}>{t('settings.apiLineDesc')}</Text>
+              <Text className={styles.itemDesc} style={{ display: 'block', marginTop: '2px' }}>
+                {t('settings.apiLineActive', { line: apiLineName(apiLineActiveIndex) })}
+                {apiLineLatency != null ? ` · ${apiLineLatency}ms` : ''}
+              </Text>
+            </div>
+            <div className={styles.itemControl}>
+              <Select value={apiLine.mode} onChange={(e) => handleApiLineChange(e.target.value)} style={{ width: '240px' }}>
+                <option value="auto">{t('settings.apiLineAuto')}</option>
+                {apiLineVisible.map((entry) => (
+                  <option key={entry.base} value={entry.base}>
+                    {apiLineName(apiLineEntries.indexOf(entry))}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
 
-      <Divider />
+          <Divider />
+        </>
+      )}
+
+      {cdnLines.length > 1 && (
+        <>
+          <div className={styles.item}>
+            <div className={styles.itemLabel}>
+              <Text className={styles.itemTitle}>{t('settings.cdnMode')}</Text>
+              <Text className={styles.itemDesc}>{t('settings.cdnModeDesc')}</Text>
+            </div>
+            <div className={styles.itemControl}>
+              <Select value={cdnMode} onChange={(e) => handleCdnModeChange(e.target.value)} style={{ width: '240px' }}>
+                <option value="auto">{t('settings.cdnModeAuto')}</option>
+                {cdnVisible.map((entry) => (
+                  <option key={entry.base} value={entry.base}>
+                    {t('settings.cdnModeLine', { n: cdnLines.indexOf(entry) + 1 })}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+
+          <Divider />
+        </>
+      )}
 
       {lineStatus.relayConfigured && (
         <>

@@ -31,6 +31,8 @@ fn main() {
         "IMGBED_LINE3_URL",
         "GITHUB_REPO",
         "SFMMM_API_BASE",
+        "SFMMM_API_BASE_ALT",
+        "SFMMM_API_BASE_IP",
     ] {
         if let Some(value) = vars.get(name) {
             println!("cargo:rustc-env={name}={value}");
