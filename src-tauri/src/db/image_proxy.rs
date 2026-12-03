@@ -20,7 +20,7 @@ use axum::Router;
 use serde::Deserialize;
 
 use crate::db::cdn;
-use crate::db::image_polyglot::{parse_image_header, ImageInfo};
+use crate::db::image_polyglot::{parse_image_header, ImageInfo, COVER};
 
 const PREFIX_BYTES: u64 = 64 * 1024;
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -69,6 +69,48 @@ fn validate_remote(raw: &str) -> Result<reqwest::Url, String> {
         return Err(format!("图片代理拒绝非图床域名: {host}"));
     }
     Ok(url)
+}
+
+/// 浏览器地址栏打开代理链接时，`Sec-Fetch-Mode` 是 `navigate` / `document`；
+/// WebView 里的 <img> 子资源请求则是 `image` / `no-cors`。前者只返回封面，
+/// 后者才剥封面取真图，避免把本地代理链接分享出去后看到原图。
+fn is_document_navigation(headers: &HeaderMap) -> bool {
+    let mode = headers
+        .get("sec-fetch-mode")
+        .and_then(|value| value.to_str().ok());
+    let dest = headers
+        .get("sec-fetch-dest")
+        .and_then(|value| value.to_str().ok());
+    let accept = headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok());
+    mode.is_some_and(|value| value.eq_ignore_ascii_case("navigate"))
+        || dest.is_some_and(|value| value.eq_ignore_ascii_case("document"))
+        || accept.is_some_and(|value| value.contains("text/html"))
+}
+
+/// 旧 URL 已被 Cloudflare 以旧对象缓存；代理取图时加稳定版本参数绕开缓存，
+/// 这样对象覆盖成图种后，客户端无需等 CDN TTL 就能取到新内容。
+/// 预签名 URL 的 query 参与签名，不能追加参数，否则会破坏签名。
+fn cache_busted_url(url: &reqwest::Url) -> reqwest::Url {
+    let signed = url.query_pairs().any(|(key, _)| {
+        matches!(
+            key.as_ref(),
+            "X-Amz-Signature" | "X-Amz-Credential" | "Signature" | "Expires"
+        )
+    });
+    if signed {
+        return url.clone();
+    }
+    let mut out = url.clone();
+    if !out
+        .query_pairs()
+        .any(|(key, _)| key.eq_ignore_ascii_case("sfmmm_proxy"))
+    {
+        out.query_pairs_mut()
+            .append_pair("sfmmm_proxy", "1.2.15");
+    }
+    out
 }
 
 fn router() -> Router {
@@ -337,6 +379,13 @@ async fn proxy_image(Query(query): Query<ProxyQuery>, headers: HeaderMap) -> Res
         }
     };
 
+    // 浏览器地址栏直接打开本地代理链接时只给封面；WebView 里的图片子资源
+    // 才继续走 APP15 解析取真图。这样复制出去的图片链接不会泄露原图。
+    if is_document_navigation(&headers) {
+        return bytes_response(Bytes::from_static(COVER), "image/jpeg", None);
+    }
+    let url = cache_busted_url(&url);
+
     // 先取头部：有 APP15 的图种只需 64KB 就能定位真实图片起点。
     let prefix = client()
         .get(url.clone())
@@ -449,6 +498,25 @@ mod tests {
     fn proxy_url_encodes_query() {
         // 测试环境没有启动代理时 base 为空，函数应原样返回；这里只验证不 panic。
         let _ = proxy_url("http://127.0.0.1:1/x.jpg?a=b");
+    }
+
+    #[test]
+    fn document_navigation_is_detected() {
+        let mut headers = HeaderMap::new();
+        assert!(!is_document_navigation(&headers));
+        headers.insert("sec-fetch-mode", "navigate".parse().unwrap());
+        assert!(is_document_navigation(&headers));
+        headers.clear();
+        headers.insert("sec-fetch-dest", "document".parse().unwrap());
+        assert!(is_document_navigation(&headers));
+    }
+
+    #[test]
+    fn cache_busts_presigned_urls_are_not_touched() {
+        let url = reqwest::Url::parse("https://img.example/x.jpg?X-Amz-Signature=abc").unwrap();
+        assert_eq!(cache_busted_url(&url).query(), Some("X-Amz-Signature=abc"));
+        let url = reqwest::Url::parse("https://img.example/x.jpg").unwrap();
+        assert_eq!(cache_busted_url(&url).query(), Some("sfmmm_proxy=1.2.15"));
     }
 
     #[tokio::test]
@@ -606,6 +674,23 @@ mod tests {
         );
         let got_old = old_resp.bytes().await.unwrap();
         assert_eq!(got_old.as_ref(), crate::db::image_polyglot::COVER);
+
+        // 浏览器地址栏打开同一个代理链接时，只返回封面，不泄露真图。
+        let nav_resp = reqwest::Client::new()
+            .get(proxy_call(format!("http://{fake_addr}/poly")))
+            .header("sec-fetch-mode", "navigate")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(nav_resp.status(), reqwest::StatusCode::OK);
+        assert_eq!(
+            nav_resp.headers().get(header::CONTENT_TYPE).unwrap(),
+            "image/jpeg"
+        );
+        assert_eq!(
+            nav_resp.bytes().await.unwrap().as_ref(),
+            crate::db::image_polyglot::COVER
+        );
 
         let _ = std::fs::remove_dir_all(dir);
     }
