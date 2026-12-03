@@ -29,8 +29,8 @@ export async function selectModFiles({ category, gamePath }) {
         if (entry.isDirectory) {
           await collectDir(`${dirPath}/${entry.name}`, fullPath)
         } else if (entry.isFile) {
-          // 成品 ZIP 不再作为输入；v2 目录里的普通资源仍按原样收集。
-          if (entry.name.toLowerCase().endsWith('.zip')) continue
+          // ZIP 按原样进包：安装端会递归展开嵌套 zip（extract_zip_recursive），
+          // 作者预先打好的成品包不会因为这里被过滤而丢文件。
           const data = await readFile(`${dirPath}/${entry.name}`)
           files.push({ name: fullPath, data, size: data.byteLength })
         }
@@ -43,15 +43,10 @@ export async function selectModFiles({ category, gamePath }) {
   if (category === 'composite') {
     const selected = await open({ multiple: true, filters: [{ name: 'All Files', extensions: ['*'] }] })
     if (!selected || selected.length === 0) return []
-    const selections = selected
-      .filter(p => !p.toLowerCase().endsWith('.zip'))
-      .map(p => ({ path: p, isDirectory: false }))
-    if (selections.length === 0) return []
+    const selections = selected.map(p => ({ path: p, isDirectory: false }))
     const { files } = await collectSelection({ selections, gamePath })
     if (files.length === 0) return []
-    return files
-      .filter(f => !(f.zipPath || f.name || '').toLowerCase().endsWith('.zip'))
-      .map(f => ({ zipPath: f.zipPath, data: f.data, size: f.size, isDir: false }))
+    return files.map(f => ({ zipPath: f.zipPath, data: f.data, size: f.size, isDir: false }))
   }
 
   if (category === 'dll') {
@@ -66,9 +61,9 @@ export async function selectModFiles({ category, gamePath }) {
     return files
   }
 
-  // v1 (default)：只允许单文件 mod 源码；成品 ZIP 不再由作者上传，
-  // 由客户端打包成图种后上传。
-  const selected = await open({ multiple: true, filters: [{ name: 'Mod Files', extensions: ['json', 'code', 'txt'] }] })
+  // v1 (default)：单文件 mod 源码；也允许直接选成品 ZIP，
+  // 压缩包内容会在安装端展开，客户端整体打包时只把它当普通条目。
+  const selected = await open({ multiple: true, filters: [{ name: 'Mod Files', extensions: ['json', 'code', 'txt', 'zip'] }] })
   if (!selected || selected.length === 0) return []
   const files = []
   const baseDir = category === 'v1' && gamePath ? `${gamePath}\\CustomMissions` : null
