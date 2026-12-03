@@ -38,6 +38,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { usePlatform } from '../../hooks/usePlatform'
 import { useScrollCollapse } from '../../hooks/useScrollCollapse'
 import { ModFileRow } from './modDetail/ModFileRow'
+import { subscribeModDeleted } from './modEvents'
 import { useUserNav } from '../../contexts/useUserNav'
 import { useV2PrereqNotice } from '../../contexts/useV2PrereqNotice'
 import { useOverwriteConfirm } from '../../contexts/useOverwriteConfirm'
@@ -315,6 +316,31 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
 
   // 侧键返回：由 App 顶层的唯一监听分发过来，这里只声明「看不见时不接管」
   useMouseBackButton(onBack, { active: navActive })
+
+  // 「我的」页签删除自己发布的 mod 后，其他页签（如点赞/评分页）可能还挂着
+  // 这条 mod 的详情。详情页自己感知不到列表删除，这里统一监听删除事件：
+  // 可见时直接交还给宿主页面（退回列表），隐藏时先记账，等页签真正可见
+  // （navActive）再退，避免在后台改动用户当前的导航状态。
+  const onBackRef = useRef(onBack)
+  useEffect(() => { onBackRef.current = onBack }, [onBack])
+  const pendingDeletedRef = useRef(false)
+  useEffect(() => subscribeModDeleted(({ id, authorId }) => {
+    if (Number(id) !== Number(mod.id)) return
+    if (!user?.user_id || Number(authorId) !== Number(user.user_id)) return
+    // 详情快照也要能确认「这条是自己发布的」：详情/列表缓存都带 author_id，
+    // 与删除者不一致时不自动退页，避免误关别人发布的 mod；author_id 缺失时
+    // 以删除事件为准（「我的」页只列当前用户自己的 mod）
+    const detailAuthor = Number(mod.author_id) || 0
+    if (detailAuthor && detailAuthor !== Number(authorId)) return
+    if (navActive) onBackRef.current?.()
+    else pendingDeletedRef.current = true
+  }), [mod.id, mod.author_id, user, navActive])
+
+  useEffect(() => {
+    if (!navActive || !pendingDeletedRef.current) return
+    pendingDeletedRef.current = false
+    onBackRef.current?.()
+  }, [navActive])
 
   // 列表页点开时先渲染列表数据（不含 my_rating），异步详情数据到达后同步评分/点赞状态。
   // 用 ref 记录已同步的 mod 引用，避免用户交互后的状态被旧 props 覆盖。

@@ -20,6 +20,7 @@ import { BOTTOM_TOASTER_ID } from '../../components/common/bottomToast'
 import { useGridColumns } from '../../hooks/useGridColumns'
 import { usePersistedNumber } from '../../hooks/usePersistedNumber'
 import { CreateModPage, EditModPage } from './ModEditorPage'
+import { emitModDeleted } from './modEvents'
 import { enterView, leaveView } from '../../utils/navHistory'
 import { usePlatform } from '../../hooks/usePlatform'
 
@@ -163,6 +164,10 @@ export function MyMods({ active = true, onDetailOpenChange }) {
       await deleteMod({ author_id: user.user_id, modId: confirmDeleteModId })
       setDeletePercent(100)
       setMods(prev => prev.filter(m => m.id !== confirmDeleteModId))
+      // 广播删除结果：「云」页签可能还开着这条 mod 的详情覆盖层（页签常驻挂载，
+      // 删除只更新了列表与 SQLite 缓存，内存里的详情快照不会自己消失）。
+      // 带上作者 id，让详情持有方确认「是自己发布的」后再退回列表。
+      emitModDeleted({ id: confirmDeleteModId, authorId: target?.author_id || user.user_id })
       dispatchToast(
         <Toast>
           <ToastTitle>

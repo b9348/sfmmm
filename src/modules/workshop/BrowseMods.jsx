@@ -30,6 +30,7 @@ import { useGameVersionGuard } from '../../components/common/useGameVersionGuard
 import { ModCard } from './ModCard'
 import { commentIdFromHash, consumeEntryPoint, discardEntryPoint, peekEntryPoint, restoreScroll } from '../../utils/navReturn'
 import { isDetailHash, previousView, restoreView } from '../../utils/navHistory'
+import { subscribeModDeleted } from './modEvents'
 import { usePlatform } from '../../hooks/usePlatform'
 
 // 列表页可选的排序值；旧的 rating / published_at 会被归一化回「最近更新」
@@ -144,6 +145,9 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   const suppressHashOpenRef = useRef('')
   // 列表请求纪元：每次发起网络取数自增；revalidate 完成时纪元已变说明用户已翻页/换条件，丢弃旧刷新
   const listEpochRef = useRef(0)
+  // 已删除 mod 的 id：删除事件可能早于详情请求返回，迟到的响应必须丢弃，
+  // 否则会把刚删掉的详情重新显示出来
+  const deletedModIdsRef = useRef(new Set())
   const [editingMod, setEditingMod] = useState(null)
   const [showCreatePage, setShowCreatePage] = useState(false)
   const [itemsPerRow, handleItemsPerRowChange] = usePersistedNumber('workshop_items_per_row', { defaultValue: 3, logTag: 'BrowseMods' })
@@ -220,6 +224,14 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   // 非数字时作为 mod_key 传入，后端按 mod_key 解析详情。
   const openDetailById = useCallback((modId, commentId, { fromNav = false } = {}) => {
     if (!modId) return
+    // 目标已在本次会话里被本人删除（侧键后退/旧 hash 恢复到这里）：不打开详情，
+    // 直接归位到云列表，避免为一条已删除的 mod 再发一次注定失败的详情请求
+    const deletedTarget = Number(modId) || 0
+    if (deletedTarget && deletedModIdsRef.current.has(deletedTarget)) {
+      if (window.location.hash.startsWith('#/mod/')) window.location.hash = '#/workshop/browse'
+      if (fromNav) onConsumeRef.current?.()
+      return
+    }
     const modKey = Number.isFinite(Number(modId)) ? null : modId
     // 从外部导航（资料弹窗等）进入时，保存当前 mod 到导航栈，返回时回到上一页。
     // 同一个 mod 的重复导航（user 变化导致重跑等）不再压栈
@@ -233,6 +245,12 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     setDetailLoading(true)
     getModDetail(modId, 'zh', user?.user_id, deviceIdRef.current, modKey)
       .then(data => {
+        // 请求返回前该 mod 已被本人删除：丢掉迟到的详情，避免刚退回列表又被重新打开
+        const resolvedId = Number(data?.data?.mod?.id) || Number(modId) || 0
+        if (deletedModIdsRef.current.has(resolvedId)) {
+          if (window.location.hash.startsWith('#/mod/')) window.location.hash = '#/workshop/browse'
+          return
+        }
         if (data.data?.mod) {
           // 打开成功：清掉可能残留的失败记录，避免之后「成功但无数据」误用旧错误文案
           detailErrorRef.current = null
@@ -247,7 +265,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
           // 缓存优先：先展示了本地缓存详情，网络刷新完成后替换为最新数据
           data.revalidate?.then(fresh => {
             const fm = fresh?.data?.mod
-            if (!fm) return
+            if (!fm || deletedModIdsRef.current.has(Number(fm.id))) return
             // 同步清掉返回栈里同一对象的快照标记，避免回退后仍显示「只读快照」
             m.__partial = false
             m.__cachedAt = null
@@ -283,8 +301,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     })()
     if (!modId) return
     // 按 hash 恢复详情属「同步外部系统（hash 路由）」：打开即置 loading 并发请求，
-    // 渲染期无法启动副作用（与 Discussion 的同名恢复逻辑一致），故豁免
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // 渲染期无法启动副作用（与 Discussion 的同名恢复逻辑一致）
     openDetailById(modId, commentId, { fromNav: !!initialModId })
   }, [initialModId, initialCommentId, openDetailById])
 
@@ -317,6 +334,8 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     if (cached) return Promise.resolve(cached)
     const promise = getModDetail(modId, 'zh', user?.user_id, deviceIdRef.current)
       .then(data => {
+        // 请求返回前该 mod 已被本人删除：丢弃迟到响应，不写预取缓存也不回填页面
+        if (deletedModIdsRef.current.has(Number(modId))) return null
         const full = data?.data?.mod
         // 预取时不改当前详情的标注状态：结果里的来源信息随对象返回，
         // 由真正打开详情的一侧设置，避免 hover 预取覆盖别的详情
@@ -332,6 +351,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
         // 缓存优先：网络刷新完成后更新预取缓存；若用户仍停留在该详情页则同步刷新视图
         if (data?.revalidate) {
           data.revalidate.then(fresh => {
+            if (deletedModIdsRef.current.has(Number(modId))) return
             const fm = fresh?.data?.mod
             if (!fm) return
             delete fm.__partial
@@ -620,6 +640,49 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     }
   }, [popModStack, clearModStack])
 
+  // 「我的」页签删除自己发布的 mod 后，云页签的详情覆盖层不会自己失效：
+  // 各页签常驻挂载，删除只更新了列表与 SQLite 缓存，内存里的详情快照仍在，
+  // 用户切回云页签时还会看到已删除的内容。这里收到删除事件就直接退回列表，
+  // 并把预取缓存/返回栈里的同 id 快照一并清掉，避免回退或重新点开又命中旧数据。
+  useEffect(() => subscribeModDeleted(({ id, authorId }) => {
+    const modId = Number(id)
+    const ownerId = Number(authorId)
+    if (!modId || !ownerId) return
+    // 只处理当前登录用户自己删除的：删除方是「我的」页，作者 id 必须与登录用户一致
+    if (!user?.user_id || ownerId !== Number(user.user_id)) return
+    // 删除后到达的详情响应一律作废，不能把详情重新显示回来
+    deletedModIdsRef.current.add(modId)
+    detailCacheRef.current.delete(modId)
+    // 当前页列表里若还有这张已删卡片，立即摘掉（回到云页签时还会 force 刷新整页）
+    setMods(prev => (prev.some(m => Number(m.id) === modId)
+      ? prev.filter(m => Number(m.id) !== modId)
+      : prev))
+    const cur = detailModRef.current
+    if (Number(cur?.id) !== modId) {
+      // 被删的不是当前详情：只剔除返回栈里的同 id 旧层，不动当前页面
+      if (modStackRef.current.some(m => Number(m.id) === modId)) {
+        modStackRef.current = modStackRef.current.filter(m => Number(m.id) !== modId)
+        setModStackView([...modStackRef.current])
+      }
+      return
+    }
+    // 详情快照也要能确认「这条是自己发布的」：列表/详情缓存都带 author_id，
+    // 与删除者不一致时不自动退页，避免误关别人发布的 mod；author_id 缺失时
+    // 以删除事件为准（「我的」页只列当前用户自己的 mod）
+    const detailAuthor = Number(cur?.author_id) || 0
+    if (detailAuthor && detailAuthor !== ownerId) return
+    setEditingMod(null)
+    setDetailMod(null)
+    setDetailCommentId(null)
+    // 回到列表：之前压栈的详情上下文一并清掉，后续返回直接落在列表
+    clearModStack()
+    // 用户还在「我的」页签时 hash 不在详情上，不动它；若正在云页签看这条详情，
+    // 把残留的 #/mod/<id> 归位到云列表，避免刷新/侧键再次尝试打开已删除的 mod
+    if (active && window.location.hash.startsWith('#/mod/')) {
+      window.location.hash = '#/workshop/browse'
+    }
+  }), [user, active, clearModStack])
+
   // 栈里的详情 + 当前详情，按 id 去重（导航刚发起、目标详情还没回来时两者可能相同）
   const detailLayers = []
   if (detailMod) {
@@ -642,7 +705,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     try {
       const res = await getModDetail(modId, 'zh', user?.user_id, deviceIdRef.current, null, { force: true })
       const fresh = res.data?.mod
-      if (!fresh) return
+      if (!fresh || deletedModIdsRef.current.has(Number(modId))) return
       // force 在断连时仍会降级返回缓存内容：按实际来源回写标注，
       // 否则会把旧快照当成刚拉到的实时数据、同时残留「只读快照」标记
       const partial = !!res.partial
@@ -771,15 +834,17 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
                     setDetailPartial(!!listOfflineAt)
                     // 命中 hover/按下预取缓存时秒开详情；未命中则发起请求
                     fetchDetail(mod.id).then(full => {
-                      if (full) {
-                        setDetailMod(full)
-                        setDetailPartial(!!full.__partial)
-                        // 命中预取缓存时不会重发请求，缓存时间取自预取结果
-                        setDetailOfflineAt(full.__cachedAt ?? null)
-                      } else if (detailIdRef.current === mod.id) {
+                      // 请求期间该 mod 已被本人删除：丢弃迟到结果，不重新打开详情
+                      if (deletedModIdsRef.current.has(Number(mod.id))) return
+                      if (!full) {
                         // 补全失败：仍在展示列表快照（缺评分/权限等字段），补标只读快照
-                        setDetailPartial(true)
+                        if (detailIdRef.current === mod.id) setDetailPartial(true)
+                        return
                       }
+                      setDetailMod(full)
+                      setDetailPartial(!!full.__partial)
+                      // 命中预取缓存时不会重发请求，缓存时间取自预取结果
+                      setDetailOfflineAt(full.__cachedAt ?? null)
                     })
                   }}
                 />
