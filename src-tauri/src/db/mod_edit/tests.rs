@@ -10,6 +10,81 @@
     use zip::{ZipArchive, ZipWriter};
 
     #[test]
+    fn sevenz_base_is_materialized_to_plain_zip() {
+        let dir = std::env::temp_dir().join(format!("sfmmm_sevenz_base_{}", now_millis()));
+        fs::create_dir_all(&dir).unwrap();
+        let base = dir.join("base.zip");
+        let meta = crate::db::polyglot::build_polyglot_7z(
+            &[crate::db::polyglot::Entry {
+                name: "config.json".into(),
+                data: b"{\"ok\":true}".to_vec(),
+            }],
+            &base,
+        )
+        .unwrap();
+        assert!(package_hash_matches(&base, &meta.inner_hash));
+        ensure_base_plain(&dir).unwrap();
+        let read_path = base_read_path(&dir);
+        assert_eq!(read_path.file_name().unwrap(), "base.plain.zip");
+        let mut archive = ZipArchive::new(fs::File::open(read_path).unwrap()).unwrap();
+        let mut text = String::new();
+        archive
+            .by_name("config.json")
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        assert_eq!(text, "{\"ok\":true}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stale_base_plain_is_not_reused_after_base_changes() {
+        let dir = std::env::temp_dir().join(format!("sfmmm_sevenz_base_stale_{}", now_millis()));
+        fs::create_dir_all(&dir).unwrap();
+        let base = dir.join("base.zip");
+        let first = dir.join("first.polyglot.jpg");
+        crate::db::polyglot::build_polyglot_7z(
+            &[crate::db::polyglot::Entry {
+                name: "config.json".into(),
+                data: b"{\"generation\":1}".to_vec(),
+            }],
+            &first,
+        )
+        .unwrap();
+        fs::copy(&first, &base).unwrap();
+        ensure_base_plain(&dir).unwrap();
+        let mut text = String::new();
+        ZipArchive::new(fs::File::open(base_read_path(&dir)).unwrap())
+            .unwrap()
+            .by_name("config.json")
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        assert_eq!(text, "{\"generation\":1}");
+
+        let second = dir.join("second.polyglot.jpg");
+        crate::db::polyglot::build_polyglot_7z(
+            &[crate::db::polyglot::Entry {
+                name: "config.json".into(),
+                data: b"{\"generation\":2}".to_vec(),
+            }],
+            &second,
+        )
+        .unwrap();
+        fs::copy(&second, &base).unwrap();
+        ensure_base_plain(&dir).unwrap();
+        let mut text = String::new();
+        ZipArchive::new(fs::File::open(base_read_path(&dir)).unwrap())
+            .unwrap()
+            .by_name("config.json")
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        assert_eq!(text, "{\"generation\":2}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn workspace_id_validation() {
         assert!(is_valid_workspace_id("12_zh_1700000000000_42"));
         assert!(!is_valid_workspace_id("../etc"));
@@ -33,6 +108,20 @@
         let empty = resolve_manifest("", &paths, true);
         let parsed: Vec<String> = serde_json::from_str(&empty).unwrap();
         assert_eq!(parsed, paths);
+    }
+
+    #[test]
+    fn package_hash_matches_accepts_polyglot_inner_hash() {
+        let dir = std::env::temp_dir().join(format!("sfmmm_pkg_hash_{}", now_millis()));
+        fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("pkg.polyglot.jpg");
+        let entries = vec![crate::db::polyglot::Entry {
+            name: "a.txt".into(),
+            data: b"same".to_vec(),
+        }];
+        let meta = crate::db::polyglot::build_polyglot_7z(&entries, &out).unwrap();
+        assert!(package_hash_matches(&out, &meta.inner_hash));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -10,6 +10,7 @@ import { compareSemver, applyPublishedVersions } from '../modDetail/modFileUtils
 import { getGamePath } from '../../../services/dbHelper'
 import { localizeError } from '../../../utils/localizeError'
 import { LANGUAGES } from '../../../i18n/languages'
+import { MAX_PLAIN_MOD_FILE_BYTES } from '../../../services/modFileLimits'
 import JSZip from 'jszip'
 
 // 与 Rust 端 is_valid_version 同一口径（版本号会拼进远端对象路径）
@@ -30,7 +31,8 @@ function mergeEntries(existing, incoming) {
   return [...map.values()]
 }
 
-const MAX_ZIP_SIZE = 20 * 1024 * 1024 // 20MB（与服务端上传上限一致，仅走 Telegram 图床）
+// 服务端按图种外层限制 20MiB；普通 ZIP 会套封面，预检必须统一扣掉同一份开销。
+const MAX_ZIP_SIZE = MAX_PLAIN_MOD_FILE_BYTES
 
 // 选择阶段就把超限文件剔除：等压缩完再报错会让用户白等一次上传。
 function summarizeOversizedFiles(entries) {

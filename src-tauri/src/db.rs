@@ -12,9 +12,13 @@ pub mod download;
 pub mod gh;
 pub mod hash;
 pub mod image;
+pub mod image_polyglot;
+pub mod image_proxy;
 pub mod installer;
 pub mod lanzou;
 pub mod mod_edit;
+pub mod polyglot;
+pub mod polyglot_upload;
 pub mod sevenz;
 pub mod subscribe;
 pub mod update;
@@ -74,6 +78,8 @@ pub(crate) enum DbErrorKind {
     AuthFailed,
     OfflineDev,
     Network,
+    ClientOutdated,
+    PublishOutdated,
 }
 
 impl DbErrorKind {
@@ -82,6 +88,8 @@ impl DbErrorKind {
             DbErrorKind::AuthFailed => "AUTH_FAILED",
             DbErrorKind::OfflineDev => "OFFLINE_DEV",
             DbErrorKind::Network => "NETWORK",
+            DbErrorKind::ClientOutdated => "CLIENT_OUTDATED",
+            DbErrorKind::PublishOutdated => "CLIENT_PUBLISH_OUTDATED",
         }
     }
 }

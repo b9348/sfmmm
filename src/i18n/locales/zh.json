@@ -592,6 +592,7 @@
     "publishMod": "发布模组",
     "agentPublishNotice": "也可以用 AI agent + skill + CLI 发布或编辑模组，适合批量与自动化操作。",
     "agentSkillLink": "查看 Skill 使用说明",
+    "clientUpdateRequired": "当前客户端版本过旧，需更新到 {{version}} 或以上后才能发布/编辑模组。",
     "modId": "Mod 标识名 *",
     "isOriginalLabel": "完全原创（未修改他人内容）",
     "isOriginalBadge": "原创",
@@ -775,6 +776,9 @@
     "mdmSent": "已交给 MDM 下载",
     "mdmUrlCopied": "已复制下载地址",
     "mdmCopyFailed": "复制地址失败，请手动从下方复制",
+    "mdmDragHint": "MDM 下载到图种文件后，直接拖回本窗口即可自动解密为普通 ZIP。",
+    "archiveRestoredHint": "图种已自动解密为普通 ZIP（旧 ZIP 保持原样）。",
+    "archiveExistsHint": "文件已在下载目录；若它是图种，拖回本窗口即可解密为普通 ZIP。",
     "stage": {
       "pending": "等待中",
       "downloading": "下载中",
@@ -1131,11 +1135,19 @@
     "loginRequired": "请先登录",
     "postDeleted": "该讨论已删除"
   },
+  "clientOutdated": {
+    "title": "客户端版本过旧",
+    "body": "当前版本已停止服务，请更新到最新版后再继续使用。",
+    "bodyWithVersion": "当前版本已停止服务，请更新到 {{version}} 或以上版本后再继续使用。",
+    "openUpdate": "打开下载页",
+    "quit": "退出应用"
+  },
   "errors": {
     "tooManyConnections": "服务器连接数已满，请稍后重试",
     "serverBusy": "服务器繁忙，请刷新重试",
     "queryTimeout": "数据库响应超时，请刷新重试",
     "authFailed": "登录已过期或未登录，请重新登录",
+    "clientPublishOutdated": "当前客户端版本不能发布或修改模组，请更新到最新版后重试",
     "network": "网络异常，请检查网络后重试"
   },
   "downloadBar": {
@@ -1182,5 +1194,9 @@
     "wsStateAuthRequired": "登录已失效，通知推送已停止",
     "wsStateUnsupported": "当前服务端不支持通知推送",
     "wsStateDisabled": "通知推送已禁用"
+  },
+  "dropRestore": {
+    "successTitle": "图种已还原",
+    "failedTitle": "还原失败"
   }
 }

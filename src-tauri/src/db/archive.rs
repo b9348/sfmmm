@@ -401,6 +401,20 @@ fn cleanup_stale_parts(dir: &PathBuf) {
     }
 }
 
+/// 为解密产物找一个不存在的同级临时名，绝不删除用户已有文件。
+fn unique_restore_path(target: &std::path::Path, task_id: i64) -> PathBuf {
+    let dir = target
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+    for seq in 0..1000u32 {
+        let path = dir.join(format!(".sfmmm_restore_{task_id}_{seq}.tmp"));
+        if !path.exists() {
+            return path;
+        }
+    }
+    dir.join(format!(".sfmmm_restore_{task_id}.tmp"))
+}
+
 /// 后台任务本体：下载到 .part 临时文件，成功后 rename 成正式文件名。
 /// 用临时文件而非直写目标名：下载失败/中断不会在下载目录留下半截 zip 被误当可用文件。
 async fn run_archive_task(
@@ -478,8 +492,48 @@ async fn run_archive_task(
         return Err("下载已取消".into());
     }
 
-    // Windows 下 rename 会覆盖同名文件；失败则删旧文件再试一次
-    if let Err(e) = fs::rename(&part_path, &target) {
+    // 新包是 [封面][AES-256 7z]（7z 头也加密）；仅下载给用户的应是可直接打开的普通 ZIP。
+    // 旧包 offset()==0 且未加密时仍走原来的 rename；旧版 offset 0 的 AES 普通 ZIP
+    // 没有封面，但同样不能直接给用户，需先还原。
+    let offset = match crate::db::polyglot::zip_offset(&part_path) {
+        Ok(offset) => offset,
+        Err(e) => {
+            let _ = fs::remove_file(&part_path);
+            return Err(format!("识别下载包失败: {e}"));
+        }
+    };
+    let needs_restore = offset > 0
+        || crate::db::polyglot::zip_requires_password(&part_path).unwrap_or(false);
+    if needs_restore {
+        // 不能把目标旁边的固定名临时文件无条件删掉：下载目录可能正好有
+        // 用户自己的同名文件。用任务号+序号找第一个不存在的名字，绝不覆盖。
+        let plain = unique_restore_path(&target, task_id);
+        let part_for_restore = part_path.clone();
+        let plain_for_restore = plain.clone();
+        let restored = tokio::task::spawn_blocking(move || {
+            crate::db::polyglot::restore_zip(&part_for_restore, &plain_for_restore)
+        })
+        .await
+        .map_err(|e| format!("解密下载包任务失败: {e}"))
+        .and_then(|result| result);
+        if let Err(e) = restored {
+            let _ = fs::remove_file(&part_path);
+            let _ = fs::remove_file(&plain);
+            return Err(format!("解密下载包失败: {e}"));
+        }
+        if let Err(e) = fs::rename(&plain, &target) {
+            // 仅下载的目标文件可能已存在；Windows rename 不会覆盖。
+            // 删掉旧目标后再重试一次，保持旧 ZIP 分支的行为。
+            let _ = fs::remove_file(&target);
+            if let Err(e2) = fs::rename(&plain, &target) {
+                let _ = fs::remove_file(&plain);
+                let _ = fs::remove_file(&part_path);
+                return Err(format!("保存解密后的 ZIP 失败: {e} / {e2}"));
+            }
+        }
+        let _ = fs::remove_file(&part_path);
+    } else if let Err(e) = fs::rename(&part_path, &target) {
+        // Windows 下 rename 会覆盖同名文件；失败则删旧文件再试一次
         let _ = fs::remove_file(&target);
         fs::rename(&part_path, &target).map_err(|e2| format!("保存文件失败: {e} / {e2}"))?;
     }
@@ -633,4 +687,25 @@ pub async fn db_cancel_archive_download(
         "flagged": flagged,
         "removedTarget": removed_target,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_temp_name_never_reuses_an_existing_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "sfmmm_archive_restore_name_{}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let target = dir.join("user.zip");
+        let first = unique_restore_path(&target, 7);
+        fs::write(&first, b"occupied").unwrap();
+        let second = unique_restore_path(&target, 7);
+        assert_ne!(first, second);
+        assert!(!second.exists());
+        let _ = fs::remove_dir_all(dir);
+    }
 }

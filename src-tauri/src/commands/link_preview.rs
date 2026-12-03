@@ -282,7 +282,7 @@ fn is_private_addr(ip: IpAddr) -> bool {
 
 fn is_private_v4(ip: Ipv4Addr) -> bool {
     let o = ip.octets();
-    matches!(
+    let private = matches!(
         (o[0], o[1]),
         (0, _)
             | (10, _)
@@ -292,7 +292,10 @@ fn is_private_v4(ip: Ipv4Addr) -> bool {
             | (192, 168)
             | (100, 64..=127)
             | (198, 18..=19)
-    ) || o[0] >= 224
+    );
+    // TEST-NET-1/2/3：文档示例地址，永远不应成为真实链接的目标。
+    let documentation = matches!((o[0], o[1], o[2]), (192, 0, 2) | (198, 51, 100) | (203, 0, 113));
+    private || documentation || o[0] >= 224
 }
 
 /// 按 inet_aton 语义解析宽松 IPv4（1~4 段，支持十进制/十六进制/八进制）

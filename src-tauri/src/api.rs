@@ -565,11 +565,29 @@ pub async fn rpc_raw_etag(
         .and_then(|v| v.get("error").and_then(|e| e.as_str()))
         .map(str::to_string)
         .unwrap_or_else(|| format!("云服务返回 HTTP {status}"));
+    let error_code = parsed
+        .as_ref()
+        .and_then(|v| v.get("code").and_then(Value::as_str));
 
     if status == reqwest::StatusCode::UNAUTHORIZED {
         // 令牌失效：清掉，后续请求以匿名身份失败/降级
         clear_token();
         return Err(db_err(DbErrorKind::AuthFailed, error));
+    }
+    if status == reqwest::StatusCode::UPGRADE_REQUIRED {
+        // 426 是服务端版本门禁，不是普通网络失败：单独类别让前端弹全局升级窗，
+        // 而不是在页面里显示一条可重试的“网络错误”。服务端已正常响应，不能
+        // 把网络指示灯打成故障。
+        mark_success();
+        log::warn!("[api] {command} 返回 426: {error}");
+        return Err(db_err(DbErrorKind::ClientOutdated, error));
+    }
+    if status == reqwest::StatusCode::FORBIDDEN && error_code == Some("CLIENT_PUBLISH_OUTDATED") {
+        // 发布门禁是 403，不是 426；保留独立类别，前端既不弹全局升级窗，
+        // 也不会把这次策略拒绝误判成网络故障。
+        mark_success();
+        log::warn!("[api] {command} 返回发布门禁 403: {error}");
+        return Err(db_err(DbErrorKind::PublishOutdated, error));
     }
     log::warn!("[api] {command} 返回 {status}: {error}");
     Err(error)
@@ -597,7 +615,31 @@ pub async fn rpc_data<T: DeserializeOwned>(command: &str, args: Value) -> Result
         .map_err(|e| db_err(DbErrorKind::Network, format!("云服务数据解析失败: {e}")))
 }
 
-/// 校验服务端健康状态（信号灯 / 诊断用）。
+/// 公共客户端策略（不走 RPC 门禁，旧客户端也能读）。
+pub async fn client_policy() -> Result<Value, String> {
+    let url = format!("{}/client-policy", require_base().await?);
+    let resp = http()
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| {
+            db_err(
+                DbErrorKind::Network,
+                format!("无法连接云服务（{}）", describe_reqwest_err(&e)),
+            )
+        })?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(db_err(
+            DbErrorKind::Network,
+            format!("客户端策略接口 HTTP {status}: {text}"),
+        ));
+    }
+    serde_json::from_str(&text)
+        .map_err(|e| db_err(DbErrorKind::Network, format!("客户端策略响应格式异常: {e}")))
+}
+
 pub async fn health() -> Result<Value, String> {
     let url = format!("{}/health", require_base().await?);
     let resp = http().get(url).send().await.map_err(|e| {
@@ -639,6 +681,26 @@ fn upload_error_text(status: reqwest::StatusCode, text: &str) -> String {
         .unwrap_or_else(|| format!("上传失败：HTTP {status}"))
 }
 
+/// 上传路径也认 426，避免旧客户端只在上传时看到一条普通网络错误。
+/// 但 426 并非都等于「客户端版本过旧」：服务端在关闭旧版中转上传时也返回 426
+/// （code=UPGRADE_REQUIRED），那种情况不能再弹全屏升级窗，否则会把 R2 故障
+/// 误报成客户端需要更新。
+fn upload_api_err(status: reqwest::StatusCode, text: &str) -> String {
+    let error = upload_error_text(status, text);
+    let client_outdated = status == reqwest::StatusCode::UPGRADE_REQUIRED
+        && serde_json::from_str::<Value>(text)
+            .ok()
+            .and_then(|v| v.get("code").and_then(Value::as_str).map(str::to_string))
+            .as_deref()
+            == Some("CLIENT_OUTDATED");
+    let kind = if client_outdated {
+        DbErrorKind::ClientOutdated
+    } else {
+        DbErrorKind::Network
+    };
+    db_err(kind, error)
+}
+
 /// 预签名直传：服务端只签发一次性 PUT 地址，文件本体由客户端直飞 R2。
 /// 旧服务端无该接口（404/405）时返回 `Ok(None)`，由调用方回退到 multipart 中转。
 async fn upload_file_direct(
@@ -672,7 +734,7 @@ async fn upload_file_direct(
         if status == reqwest::StatusCode::UNAUTHORIZED {
             clear_token();
         }
-        return Err(db_err(DbErrorKind::Network, upload_error_text(status, &text)));
+        return Err(upload_api_err(status, &text));
     }
     let value: Value = serde_json::from_str(&text)
         .map_err(|e| db_err(DbErrorKind::Network, format!("直传签名响应异常: {e}")))?;
@@ -737,7 +799,7 @@ async fn upload_file_direct(
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        return Err(db_err(DbErrorKind::Network, upload_error_text(status, &text)));
+        return Err(upload_api_err(status, &text));
     }
     serde_json::from_str::<ApiResponse>(&text)
         .map(Some)
@@ -850,11 +912,7 @@ pub async fn upload_file(
         if status == reqwest::StatusCode::UNAUTHORIZED {
             clear_token();
         }
-        let error = serde_json::from_str::<Value>(&text)
-            .ok()
-            .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
-            .unwrap_or_else(|| format!("上传失败：HTTP {status}"));
-        return Err(db_err(DbErrorKind::Network, error));
+        return Err(upload_api_err(status, &text));
     }
     serde_json::from_str::<ApiResponse>(&text)
         .map_err(|e| db_err(DbErrorKind::Network, format!("上传响应解析失败: {e}")))

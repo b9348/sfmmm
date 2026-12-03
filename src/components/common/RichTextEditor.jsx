@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useContext, createElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEditor, EditorContent } from '@tiptap/react'
+import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react'
 import { nodeInputRule, nodePasteRule } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
@@ -10,6 +10,8 @@ import { makeStyles, mergeClasses, tokens, Button, Tooltip, Text } from '@fluent
 // 统一走 services/markdown：它在 marked 上补了一条「行首行内标签不开 HTML block」
 // 的规则，否则 </br> 独占一行时会把后面的图片语法原样输出（详见该文件注释）
 import { renderMarkdown } from '../../services/markdown'
+import { cdnUrl } from '../../services/cdnApi'
+import { imageProxyUrl } from '../../services/imageProxy'
 import {
   Image24Regular,
 } from '@fluentui/react-icons'
@@ -262,7 +264,42 @@ const useStyles = makeStyles({
 const MD_IMAGE_REGEX = /!\[(.*?)\]\(([^)]+)\)/
 const MD_IMAGE_REGEX_GLOBAL = /!\[(.*?)\]\(([^)]+)\)/g
 
+/**
+ * 编辑器内的图片节点视图。
+ *
+ * 新图片上传后 URL 是图片图种（浏览器直链只显示封面），但编辑时作者需要看到
+ * 真实图片。这里只在渲染层走本地代理，节点的 src 属性仍是原始 URL，
+ * getHTML/onUpdate 保存的仍是直链，避免把随机代理端口写进正文。
+ */
+function EditorImageNode({ node }) {
+  const src = node.attrs.src || ''
+  const direct = cdnUrl(src)
+  const proxied = imageProxyUrl(direct)
+  const [proxyFailedSrc, setProxyFailedSrc] = useState(null)
+  const proxyFailed = proxyFailedSrc === src
+
+  if (!src) return null
+  const displaySrc = proxyFailed ? direct : proxied
+  return (
+    <NodeViewWrapper as="span" style={{ display: 'inline-block', maxWidth: '100%' }} contentEditable={false}>
+      <img
+        className="rich-image"
+        src={displaySrc}
+        alt={node.attrs.alt || ''}
+        title={node.attrs.title || ''}
+        draggable={false}
+        onError={() => {
+          if (!proxyFailed && proxied !== direct) setProxyFailedSrc(src)
+        }}
+      />
+    </NodeViewWrapper>
+  )
+}
+
 const CustomImage = Image.extend({
+  addNodeView() {
+    return ReactNodeViewRenderer(EditorImageNode)
+  },
   addAttributes() {
     return {
       ...this.parent?.(),

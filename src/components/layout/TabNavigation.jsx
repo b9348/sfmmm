@@ -41,7 +41,7 @@ import {
 } from '@fluentui/react-icons'
 import { useAuth } from '../../contexts/useAuth'
 import { useLegacyAccount } from '../../contexts/LegacyAccountContext'
-import { BOTTOM_TOASTER_ID } from '../common/BottomToaster'
+import { BOTTOM_TOASTER_ID } from '../common/bottomToast'
 import { useUserNav } from '../../contexts/useUserNav'
 import { useNotification } from '../../contexts/NotificationContext'
 import { useV2PrereqNotice } from '../../contexts/useV2PrereqNotice'

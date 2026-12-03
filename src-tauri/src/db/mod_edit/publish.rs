@@ -12,6 +12,7 @@ use tauri::Emitter;
 
 use crate::api::UploadProgressFn;
 use crate::db::image::upload_file_streaming;
+use crate::db::polyglot;
 use crate::db::{semver_cmp, ApiResponse};
 
 const MAX_ZIP_SIZE: u64 = 20 * 1024 * 1024;
@@ -22,8 +23,55 @@ const PROGRESS_EVENT: &str = "mod-edit-publish-progress";
 const PUBLISH_RETRY_MAX: u8 = 3;
 const PUBLISH_RETRY_BASE_MS: u64 = 600;
 
+/// 上传对象名：DB `file_name` 保持 `.zip`，R2 对象用 `.jpg` 让浏览器只看到封面。
+fn polyglot_upload_name(file_name: &str) -> String {
+    match file_name.strip_suffix(".zip") {
+        Some(stem) if !stem.is_empty() => format!("{stem}.jpg"),
+        _ if file_name.ends_with(".jpg") => file_name.to_string(),
+        _ => format!("{file_name}.jpg"),
+    }
+}
+
+/// 核对 pending_upload 记录的对象是否真的还在：URL 可能被运营商/图床清掉，
+/// 直接复用会得到一个 404 链接。HEAD 不支持时退回 Range GET。
+async fn pending_object_exists(url: &str) -> Result<bool, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("创建 HEAD 客户端失败: {e}"))?;
+    let resp = client
+        .head(url)
+        .send()
+        .await
+        .map_err(|e| format!("HEAD pending 对象失败: {e}"))?;
+    if resp.status().is_success() {
+        return Ok(true);
+    }
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(false);
+    }
+    if resp.status() == reqwest::StatusCode::METHOD_NOT_ALLOWED {
+        let resp = client
+            .get(url)
+            .header(reqwest::header::RANGE, "bytes=0-0")
+            .send()
+            .await
+            .map_err(|e| format!("GET pending 对象失败: {e}"))?;
+        if resp.status().is_success() || resp.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+            return Ok(true);
+        }
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(false);
+        }
+        return Err(format!("GET pending 对象返回 HTTP {}", resp.status()));
+    }
+    Err(format!("HEAD pending 对象返回 HTTP {}", resp.status()))
+}
+
 /// 本次发布的幂等标识：同一工作区 + 同一新包内容始终得到同一 op_id，
 /// 重试或重新点保存都能据此复用已上传的 staging 对象。
+/// 注意用普通 ZIP 的稳定内容 hash，不能用重加密后的内层密文 hash：
+/// AES 7z 每次加密的 salt 不同，后者每次都会变。
 pub(crate) fn publish_op_id(workspace_id: &str, file_hash: &str) -> String {
     let mut h = Sha256::new();
     h.update(workspace_id.as_bytes());
@@ -292,12 +340,29 @@ pub async fn mod_edit_publish_package(
         .await
         .map_err(|e| format!("校验打包文件任务失败: {e}"))??;
 
+    // package.zip 是普通 ZIP（本地校验/清单都按它）；上传对象要换成图种：
+    // [封面 JPEG][AES-256 7z，header encryption]。DB 的 file_hash 记内层 7z，file_size 记外层。
+    let polyglot_path = dir.join("package.polyglot.jpg");
+    let _ = fs::remove_file(&polyglot_path);
+    let upload_name = polyglot_upload_name(&built.file_name);
+    let poly_src = package_path.clone();
+    let poly_dst = polyglot_path.clone();
+    let poly_meta = tokio::task::spawn_blocking(move || {
+        polyglot::encrypt_plain_zip_to_polyglot_7z(&poly_src, &poly_dst)
+    })
+    .await
+    .map_err(|e| format!("生成图种任务失败: {e}"))??;
+    let upload_size = poly_meta.outer_size;
+    let upload_hash = poly_meta.inner_hash;
+
     // 新包统一走服务端 Telegram 图床；`channel` 仅为兼容旧上传参数保留。
     let channel = "telegram";
-    if built.file_size > MAX_ZIP_SIZE {
+    if upload_size > MAX_ZIP_SIZE {
+        let _ = fs::remove_file(&polyglot_path);
         return Err(format!(
-            "新压缩包超过 {}MB 限制",
-            MAX_ZIP_SIZE / 1024 / 1024
+            "新压缩包超过 {}MB 限制（含封面 {} 字节）",
+            MAX_ZIP_SIZE / 1024 / 1024,
+            polyglot::COVER.len()
         ));
     }
 
@@ -319,6 +384,7 @@ pub async fn mod_edit_publish_package(
     );
 
     // 上次发布已上传但未提交成功时，这里直接复用已有地址，跳过重复上传。
+    // 只比较普通 ZIP 的稳定 hash，不能比较每次都会变的加密容器 hash。
     let reusable = meta
         .pending_upload
         .as_ref()
@@ -327,16 +393,40 @@ pub async fn mod_edit_publish_package(
             // 此时 op_id/hash/size 都可能相同，但对象应该在新的版本目录下。
             p.op_id == op_id
                 && p.file_hash == built.file_hash
-                && p.file_size == built.file_size
+                && !p.container_hash.is_empty()
+                && p.file_size == upload_size
                 && p.folder == folder
                 && !p.file_url.is_empty()
         })
         .cloned();
+    let reusable = if let Some(p) = reusable {
+        match pending_object_exists(&p.file_url).await {
+            Ok(true) => Some(p),
+            Ok(false) => {
+                log::warn!(
+                    "[mod_edit] pending_upload 对象已不存在，重新上传（op_id={op_id}）"
+                );
+                meta.pending_upload = None;
+                let _ = save_meta(&dir, &meta);
+                None
+            }
+            Err(e) => {
+                // HEAD 失败不直接判死：重传一份新对象比把用户卡在无法发布更安全。
+                log::warn!(
+                    "[mod_edit] 无法确认 pending_upload 对象存在，改为重新上传（op_id={op_id}）: {e}"
+                );
+                None
+            }
+        }
+    } else {
+        None
+    };
 
-    let new_url = match reusable {
+    let (new_url, committed_hash) = match reusable {
         Some(p) => {
             log::info!("[mod_edit] 复用已上传的发布产物（op_id={op_id}），跳过重复上传");
-            p.file_url
+            // 必须沿用旧对象的容器 hash；重新加密得到的 upload_hash 与旧对象不一致。
+            (p.file_url, p.container_hash)
         }
         None => {
             let app_for_progress = app.clone();
@@ -356,47 +446,73 @@ pub async fn mod_edit_publish_package(
             });
 
             let upload = upload_file_streaming(
-                package_path.to_string_lossy().to_string(),
-                built.file_name.clone(),
+                polyglot_path.to_string_lossy().to_string(),
+                upload_name.clone(),
                 folder.clone(),
                 Some(channel.to_string()),
                 None,
                 Some(on_progress),
             )
-            .await?;
+            .await;
+            let upload = match upload {
+                Ok(upload) => upload,
+                Err(e) => {
+                    let _ = fs::remove_file(&polyglot_path);
+                    return Err(e);
+                }
+            };
             if !upload.success {
+                let _ = fs::remove_file(&polyglot_path);
                 return Err(upload.message);
             }
-            let data = upload.data.ok_or_else(|| "上传返回缺少地址".to_string())?;
-            let url = data
+            let data = match upload.data {
+                Some(data) => data,
+                None => {
+                    let _ = fs::remove_file(&polyglot_path);
+                    return Err("上传返回缺少地址".to_string());
+                }
+            };
+            let url = match data
                 .get("public_url")
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
                 .or_else(|| data.get("url").and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
                 .or_else(|| data.get("src").and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
-                .ok_or_else(|| "上传返回缺少文件地址".to_string())?
-                .to_string();
+            {
+                Some(url) => url.to_string(),
+                None => {
+                    let _ = fs::remove_file(&polyglot_path);
+                    return Err("上传返回缺少文件地址".to_string());
+                }
+            };
             // 上传成功即落盘登记：后续提交失败时，重新点保存可据此跳过上传
             meta.pending_upload = Some(PendingUploadMeta {
                 op_id: op_id.clone(),
                 file_hash: built.file_hash.clone(),
+                container_hash: upload_hash.clone(),
                 file_name: built.file_name.clone(),
-                file_size: built.file_size,
+                file_size: upload_size,
                 file_url: url.clone(),
                 folder: folder.clone(),
             });
-            save_meta(&dir, &meta)?;
-            url
+            if let Err(e) = save_meta(&dir, &meta) {
+                let _ = fs::remove_file(&polyglot_path);
+                return Err(e);
+            }
+            let _ = fs::remove_file(&polyglot_path);
+            (url, upload_hash.clone())
         }
     };
+
+    let _ = fs::remove_file(&polyglot_path);
 
     let _ = app.emit(
         PROGRESS_EVENT,
         PublishProgress {
             workspace_id: workspace_id.clone(),
             stage: "committing".into(),
-            loaded: built.file_size,
-            total: built.file_size,
+            loaded: upload_size,
+            total: upload_size,
             attempt: 0,
             max_attempts: 0,
         },
@@ -407,8 +523,8 @@ pub async fn mod_edit_publish_package(
     let lang = meta.lang_code.clone();
     let base_hash = meta.base_file_hash.clone();
     let file_hashes = built.file_hashes.clone();
-    let file_size_i64 = built.file_size as i64;
-    let file_hash = built.file_hash.clone();
+    let file_size_i64 = upload_size as i64;
+    let file_hash = committed_hash;
     let ver = effective_version.clone();
     let force = force.unwrap_or(false);
 
@@ -460,8 +576,8 @@ pub async fn mod_edit_publish_package(
                 PublishProgress {
                     workspace_id,
                     stage: "done".into(),
-                    loaded: built.file_size,
-                    total: built.file_size,
+                    loaded: upload_size,
+                    total: upload_size,
                     attempt: 0,
                     max_attempts: 0,
                 },
@@ -477,8 +593,8 @@ pub async fn mod_edit_publish_package(
                     "lang_code": meta.lang_code,
                     "file_url": new_url,
                     "file_name": built.file_name,
-                    "file_size": built.file_size,
-                    "file_hash": built.file_hash,
+                    "file_size": upload_size,
+                    "file_hash": file_hash,
                     "version": effective_version,
                     "manifest": built.manifest,
                     "file_hashes": built.file_hashes,

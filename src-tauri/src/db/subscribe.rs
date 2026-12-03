@@ -95,7 +95,12 @@ pub(crate) fn cleanup_stale_temp_zips() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         let Some(rest) = name.strip_prefix("sfmmm_subscribe_") else { continue };
-        let Some(id_str) = rest.strip_suffix(".zip") else { continue };
+        let Some(id_str) = rest
+            .strip_suffix(".plain.zip")
+            .or_else(|| rest.strip_suffix(".zip"))
+        else {
+            continue;
+        };
         let Ok(id) = id_str.parse::<i64>() else { continue };
         if alive.contains(&id) {
             continue;
@@ -1325,15 +1330,46 @@ async fn run_subscribe_task(
     let _ = app_handle.emit("subscription-progress", SubscriptionProgress::new(
         task_id, &mod_key, &lang_code, &display_name, 100, "extracting", "extracting", "", 0,
     ));
-    let bytes = match fs::read(&temp_path) {
+    // 新包是 [封面 JPEG][AES-256 7z（header encryption）]；先还原成普通 ZIP 再走原解压逻辑。
+    // 旧包 offset()==0 且未加密时保持原行为；旧版 offset 0 的 AES 普通 ZIP
+    // 没有封面但同样需要还原，不能直接交给 extract_zip_recursive。
+    let plain_path = std::env::temp_dir().join(format!("sfmmm_subscribe_{}.plain.zip", task_id));
+    let _ = fs::remove_file(&plain_path);
+    let offset = match crate::db::polyglot::zip_offset(&temp_path) {
+        Ok(offset) => offset,
+        Err(e) => {
+            fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &format!("识别下载包失败: {e}")).await;
+            let _ = fs::remove_file(&temp_path);
+            return;
+        }
+    };
+    let needs_restore = offset > 0
+        || crate::db::polyglot::zip_requires_password(&temp_path).unwrap_or(false);
+    if needs_restore {
+        let temp_for_restore = temp_path.clone();
+        let plain_for_restore = plain_path.clone();
+        let restored = tokio::task::spawn_blocking(move || {
+            crate::db::polyglot::restore_zip(&temp_for_restore, &plain_for_restore)
+        })
+        .await
+        .map_err(|e| format!("解密任务失败: {e}"))
+        .and_then(|result| result);
+        if let Err(e) = restored {
+            fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &format!("解密下载包失败: {e}")).await;
+            let _ = fs::remove_file(&temp_path);
+            return;
+        }
+    }
+    let bytes = match fs::read(if needs_restore { &plain_path } else { &temp_path }) {
         Ok(b) => b,
-        Err(e) => { fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &format!("读取临时文件失败: {e}")).await; let _ = fs::remove_file(&temp_path); return; }
+        Err(e) => { fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &format!("读取临时文件失败: {e}")).await; let _ = fs::remove_file(&temp_path); let _ = fs::remove_file(&plain_path); return; }
     };
     let outcome = match extract_zip_recursive(&bytes, &target_dir, &category, &base, &plugins_dir) {
         Ok(o) => o,
-        Err(e) => { fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &e).await; let _ = fs::remove_file(&temp_path); return; }
+        Err(e) => { fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &e).await; let _ = fs::remove_file(&temp_path); let _ = fs::remove_file(&plain_path); return; }
     };
     let _ = fs::remove_file(&temp_path);
+    let _ = fs::remove_file(&plain_path);
     let final_target = outcome.target_dir.clone();
     let manifest = if outcome.files.is_empty() {
         "[]".to_string()

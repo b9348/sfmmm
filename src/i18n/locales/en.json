@@ -592,6 +592,7 @@
     "publishMod": "Publish Mod",
     "agentPublishNotice": "You can also publish or edit mods with an AI agent + skill + CLI, ideal for batch and automated workflows.",
     "agentSkillLink": "View the Skill guide",
+    "clientUpdateRequired": "This client is too old. Update to {{version}} or newer before publishing or editing mods.",
     "modId": "Mod ID *",
     "isOriginalLabel": "Fully original (no third-party content)",
     "isOriginalBadge": "Original",
@@ -775,6 +776,9 @@
     "mdmSent": "Handed off to MDM",
     "mdmUrlCopied": "Download URL copied",
     "mdmCopyFailed": "Copying failed. Please copy the URL below manually",
+    "mdmDragHint": "After MDM downloads the polyglot file, drag it back into this window to decrypt it into a normal ZIP.",
+    "archiveRestoredHint": "The polyglot was automatically decrypted into a normal ZIP (old ZIPs are left unchanged).",
+    "archiveExistsHint": "The file is already in the download folder. If it is a polyglot, drag it back into this window to decrypt it.",
     "stage": {
       "pending": "Pending",
       "downloading": "Downloading",
@@ -1131,11 +1135,19 @@
     "loginRequired": "Please log in first",
     "postDeleted": "This discussion has been deleted"
   },
+  "clientOutdated": {
+    "title": "Client update required",
+    "body": "This client version is no longer supported. Please update to the latest version to continue.",
+    "bodyWithVersion": "This client version is no longer supported. Please update to {{version}} or newer to continue.",
+    "openUpdate": "Open download page",
+    "quit": "Quit"
+  },
   "errors": {
     "tooManyConnections": "Server connection limit reached. Please try again later.",
     "serverBusy": "Server is busy. Please refresh and try again.",
     "queryTimeout": "Database response timed out. Please refresh and try again.",
     "authFailed": "Your session has expired. Please sign in again.",
+    "clientPublishOutdated": "This client version cannot publish or edit mods. Update to the latest version and try again.",
     "network": "Network error. Check your connection and try again."
   },
   "downloadBar": {
@@ -1182,5 +1194,9 @@
     "wsStateAuthRequired": "Sign-in expired; notification stream stopped",
     "wsStateUnsupported": "This server does not support notification streaming",
     "wsStateDisabled": "Notification streaming is disabled"
+  },
+  "dropRestore": {
+    "successTitle": "Polyglot restored",
+    "failedTitle": "Restore failed"
   }
 }

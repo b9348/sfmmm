@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Text, Button, Input, Select, makeStyles, tokens,
@@ -17,6 +17,7 @@ import { ModFilePatchPanel } from './ModFilePatchPanel'
 import { KeepaliveLight } from '../../../components/common/KeepaliveLight'
 import { LANGUAGES } from '../../../i18n/languages'
 import { formatSpeed } from '../../../utils/formatSpeed'
+import { fetchClientPolicy, getCachedClientPolicy, needsUpdateForClient, needsUpdateForPublish, compareVersion } from '../../../services/clientPolicy'
 
 // Agent + skill + CLI 发布文档链接由构建期环境变量提供；未配置（如 fork 仓库）时不渲染横幅。
 const SKILL_URL = import.meta.env.VITE_SKILL_URL || ''
@@ -98,6 +99,23 @@ const useStyles = makeStyles({
 export function ModEditorView({ mode, onClose, editor }) {
   const isEdit = mode === 'edit'
   const { t } = useTranslation()
+  const [clientPolicy, setClientPolicy] = useState(() => getCachedClientPolicy())
+
+  useEffect(() => {
+    let alive = true
+    fetchClientPolicy({ force: true })
+      .then((policy) => { if (alive) setClientPolicy(policy) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+  const updateRequired = needsUpdateForPublish(clientPolicy) || needsUpdateForClient(clientPolicy)
+  const requiredVersion = (() => {
+    const publish = clientPolicy?.min_publish_version
+    const client = clientPolicy?.min_client_version
+    if (!publish) return client
+    if (!client) return publish
+    return compareVersion(publish, client) >= 0 ? publish : client
+  })()
   const { user } = useAuth()
   const styles = useStyles()
   // 当前展开「选择性替换」内联区域的语言（null = 收起）
@@ -150,7 +168,7 @@ export function ModEditorView({ mode, onClose, editor }) {
 
   // 选择性替换面板把清单删空后禁止保存：前端按钮先拦截，后端 publish 还有一道 EMPTY_MANIFEST
   const patchEmpty = isEdit && Object.keys(emptyPatchLangs || {}).length > 0
-  const submitDisabled = busy || patchEmpty || (isEdit ? !hasAnyEditPermission : !isFormValid)
+  const submitDisabled = busy || patchEmpty || updateRequired || (isEdit ? !hasAnyEditPermission : !isFormValid)
   // 已构建但未保存的补丁包，或面板里尚未构建的草稿：离开页面都会丢，必须显式确认
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false)
   const hasUnsavedPatch = Object.keys(builtPatches || {}).length > 0 || !!hasUnsavedDraft
@@ -193,6 +211,14 @@ export function ModEditorView({ mode, onClose, editor }) {
           )}
         </Text>
       </div>
+      {updateRequired && (
+        <div className={styles.repairBanner}>
+          <Warning24Regular style={{ flexShrink: 0 }} />
+          <Text size={200} style={{ flex: 1, minWidth: 220 }}>
+            {t('workshop.clientUpdateRequired', { version: requiredVersion })}
+          </Text>
+        </div>
+      )}
       {isEdit && manifestRepairLangs.length > 0 && (
         <div className={styles.repairBanner}>
           <Warning24Regular style={{ flexShrink: 0 }} />
@@ -449,7 +475,7 @@ export function ModEditorView({ mode, onClose, editor }) {
                 icon: <Save24Regular />,
                 appearance: 'primary',
                 onClick: handleSubmit,
-                disabled: submitDisabled,
+                disabled: submitDisabled || updateRequired,
                 title: t('workshop.save'),
               },
             ]}

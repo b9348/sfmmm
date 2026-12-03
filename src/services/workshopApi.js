@@ -9,6 +9,7 @@ import { uploadBlobViaTempFile } from './imgbedUpload'
 import { dbCall, isConnectivityError } from './dbCall'
 import { findCachedDiscussion, findCachedMod, makeCacheKey, writeRequestCache, invalidateRequestCache } from './requestCache'
 import { getCachedRating } from './ratingCache'
+import { MAX_PLAIN_MOD_FILE_BYTES } from './modFileLimits'
 import i18n from '../i18n'
 
 /**
@@ -326,31 +327,33 @@ export async function checkModKey(mod_key) {
 
 // ── 文件上传（经 Rust 代理直传 hk 服务器，前端不接触凭据，然后存 URL 到云库） ──
 
-const MAX_UPLOAD_SIZE = 20 * 1024 * 1024 // 20MB（服务端上限，仅走 Telegram 图床）
+// 服务端上限 20MiB（按图种外层计）；前端普通 ZIP 预检统一从 modFileLimits 取上限。
 
 // 单文件上传：落到本地临时文件后由 Rust 流式上传并回报进度
-function uploadFile({ file, folder, channel = 'telegram', onProgress, signal }) {
-  return uploadBlobViaTempFile(file, { folder, channel, onProgress, signal })
+function uploadFile({ file, folder, channel = 'telegram', polyglot = false, onProgress, signal }) {
+  return uploadBlobViaTempFile(file, { folder, channel, polyglot, onProgress, signal })
 }
 
 export async function uploadModFile({ author_id, mod_id, lang_code, version, file, manifest, onProgress, signal }) {
   // 1. 计算上传目录
   const folder = `sfm/${mod_id}/${lang_code}/${version || '1.0.0'}`
 
-  if (file.size > MAX_UPLOAD_SIZE) {
-    throw new Error(`文件大小超过 20MB 限制: ${(file.size / 1024 / 1024).toFixed(1)}MB`)
+  if (file.size > MAX_PLAIN_MOD_FILE_BYTES) {
+    throw new Error(`文件大小超过 20MB 限制（图种外层含封面，普通 ZIP 上限约 19.98MB）: ${(file.size / 1024 / 1024).toFixed(1)}MB`)
   }
 
   const channel = 'telegram'
 
-  const uploadResult = await uploadFile({ file, folder, channel, onProgress, signal })
+  // 前端仍负责生成普通 ZIP；Rust 在落临时文件后把它转成图种再上传。
+  const uploadResult = await uploadFile({ file, folder, channel, polyglot: true, onProgress, signal })
   const fileUrl = uploadResult.publicUrl || uploadResult.src
 
-  let fileHash
+  let fileHash = uploadResult.file_hash
+  let fileSize = uploadResult.file_size || file.size
   let fileHashes
   let saved
   try {
-    fileHash = await computeFileHash(file)
+    if (!fileHash) fileHash = await computeFileHash(file)
     fileHashes = await computeZipFileHashes(file)
     saved = await dbCall('db_save_mod_file', {
       mod_id: Number(mod_id),
@@ -358,7 +361,7 @@ export async function uploadModFile({ author_id, mod_id, lang_code, version, fil
       lang_code,
       file_url: fileUrl,
       file_name: file.name,
-      file_size: file.size,
+      file_size: fileSize,
       file_hash: fileHash,
       version: version || '1.0.0',
       manifest: manifest || null,
@@ -377,7 +380,7 @@ export async function uploadModFile({ author_id, mod_id, lang_code, version, fil
       lang_code,
       file_url: fileUrl,
       file_name: file.name,
-      file_size: file.size,
+      file_size: fileSize,
       file_hash: fileHash,
       file_hashes: fileHashes,
       version: version || '1.0.0',

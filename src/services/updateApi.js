@@ -16,6 +16,11 @@ const LATEST_URL = import.meta.env.VITE_LATEST_URL
 const GH_REPO_SLUG = import.meta.env.VITE_GITHUB_REPO || ''
 const [GH_OWNER, GH_REPO] = GH_REPO_SLUG.split('/')
 
+// 强制更新弹窗的兜底下载页：未配置仓库时为空，弹窗只提示不提供跳转。
+export const GITHUB_RELEASES_URL = GH_REPO_SLUG
+  ? `https://github.com/${GH_REPO_SLUG}/releases/latest`
+  : ''
+
 export function compareVersions(a, b) {
   const cleanA = a.replace(/^v/i, '')
   const cleanB = b.replace(/^v/i, '')

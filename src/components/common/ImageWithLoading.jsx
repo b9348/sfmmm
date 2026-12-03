@@ -3,6 +3,7 @@ import { Spinner, makeStyles, mergeClasses, tokens } from '@fluentui/react-compo
 import { ImageRegular, ImageOffRegular } from '@fluentui/react-icons'
 import { useTranslation } from 'react-i18next'
 import { cdnUrl } from '../../services/cdnApi'
+import { imageProxyUrl } from '../../services/imageProxy'
 
 const useStyles = makeStyles({
   root: {
@@ -156,6 +157,8 @@ export function ImageWithLoading({
   // 状态与 src 绑定：切换图片时无需等待 effect，渲染阶段即可回到 loading，
   // 避免旧图已加载的 loaded 状态让新图短暂无遮罩
   const [state, setState] = useState({ src, status: src ? 'loading' : 'idle' })
+  // 代理失败后只对当前 src 回退直链，避免反复在代理/直链之间来回重试。
+  const [proxyFailSrc, setProxyFailSrc] = useState(null)
   const imgRef = useRef(null)
   const status = state.src === src ? state.status : (src ? 'loading' : 'idle')
   const loading = status === 'loading'
@@ -163,18 +166,13 @@ export function ImageWithLoading({
   const showError = status === 'error' && (isThumb || usePlaceholder)
   const showPlaceholder = loading || showError
 
-  // 缓存图可能在本组件挂载前就已完成：在 paint 前核对一次，避免占位/spinner 闪一帧。
-  // 依赖 loading 而不仅是 src——万一 load 事件漏掉，后续任意一次渲染都能补上状态。
-  useLayoutEffect(() => {
-    const img = imgRef.current
-    if (!src || !img || !img.complete) return
-    setState({ src, status: img.naturalWidth > 0 ? 'loaded' : 'error' })
-  }, [src, loading])
-
-  if (!src) return null
-
-  // 展示域名改写：镜像启用时把原始图床域名换成加速域名（下载类 URL 由 Rust 端改写）
-  const displaySrc = cdnUrl(src)
+  // 展示域名改写：镜像启用时把原始图床域名换成加速域名（下载类 URL 由 Rust 端改写）；
+  // 再交给本地图种代理：直链只显示封面，代理按 APP15 取真实图片。
+  const directSrc = cdnUrl(src)
+  const proxiedSrc = imageProxyUrl(directSrc)
+  // 代理不可用（base 未就绪/URL 未改写）时不要无意义地“回退”到同一个地址。
+  const useProxy = proxiedSrc !== directSrc && proxyFailSrc !== src
+  const displaySrc = useProxy ? proxiedSrc : directSrc
 
   const handleLoad = (e) => {
     setState({ src, status: 'loaded' })
@@ -182,9 +180,25 @@ export function ImageWithLoading({
   }
 
   const handleError = (e) => {
+    if (useProxy) {
+      // 运行中代理 502/超时：保留加载态并切到原始地址再试一次，不直接显示破图。
+      setProxyFailSrc(src)
+      setState({ src, status: 'loading' })
+      return
+    }
     setState({ src, status: 'error' })
     onError?.(e)
   }
+
+  // 缓存图可能在本组件挂载前就已完成：在 paint 前核对一次，避免占位/spinner 闪一帧。
+  // 依赖 loading 而不仅是 src——万一 load 事件漏掉，后续任意一次渲染都能补上状态。
+  useLayoutEffect(() => {
+    const img = imgRef.current
+    if (!src || !img || !img.complete) return
+    setState({ src, status: img.naturalWidth > 0 ? 'loaded' : 'error' })
+  }, [src, loading, displaySrc])
+
+  if (!src) return null
 
   // 占位期用 aspect-ratio 预占高度（图片拿到真实尺寸后会被它自己撑开，占比只是下限）。
   // 已知真实比例时用它，加载完成后连一点高度变化都不会有。

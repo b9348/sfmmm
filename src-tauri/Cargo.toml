@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.2.13"
+version = "1.2.14"
 description = "A Tauri App"
 authors = ["you"]
 license = ""
@@ -65,13 +65,16 @@ base64 = { workspace = true }
 tokio = { version = "1", features = ["full"] }
 # sevenz-rust 0.6 已停止维护，decompress_file 不校验条目路径（RUSTSEC-2026-0245）；
 # 解压必须走 db::sevenz::extract_safely，不要直接调用 sevenz_rust::decompress_file。
-sevenz-rust = "0.6"
+# aes256 用于图种内层 7z 的文件内容和加密头；关闭 header 加密会重新暴露文件名。
+sevenz-rust = { version = "0.6", features = ["aes256"] }
 futures-util = "0.3"
 # zip 2.4.2 受 CVE-2026-115905（ZipStreamReader 解析差异 RCE）及 symlink/SUID 系列公告影响。
 # 当前只用 ZipArchive::by_index + db::subscribe::safe_zip_path 手动解压；
 # 禁止使用 ZipStreamReader::extract、ZipArchive::extract、shallow_copy_file。
 # 升级到 9.x 需单独适配（by_index_raw 等 API 可能变化）。
 zip = "2"
+# 图片图种本地代理：环回 HTTP 服务，按 Range 把真图流给 WebView
+axum = "0.8"
 rusqlite = { version = "0.31", features = ["bundled"] }
 once_cell = "1"
 zeroize = "1"
@@ -99,6 +102,12 @@ tokio = { version = "1", features = ["full"] }
 # 21.2 GB（每次改动都会新开一个会话目录，旧会话不会自动回收），因此默认关闭。
 # 代价是改动后重编译慢一些，需要时可用 CARGO_INCREMENTAL=1 临时开启。
 # 历史遗留的 incremental 目录用 `pnpm clean:target --apply` 回收。
+[patch.crates-io]
+# sevenz-rust 0.6.1 的 writer 在“压缩后的文件头不比原始头小”时会直接写未加密的
+# 原始头，即使 set_encrypt_header(true)；单文件包会因此暴露文件名。这里用 vendored
+# 版本修掉该分支，打包与迁移 CLI 必须走同一份实现。
+sevenz-rust = { path = "../vendor/sevenz-rust" }
+
 [profile.dev]
 incremental = false
 

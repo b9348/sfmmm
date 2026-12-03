@@ -26,7 +26,7 @@ import {
 } from '@fluentui/react-components'
 import { useDownloadCenter } from '../../contexts/useDownloadCenter'
 import { useUserNav } from '../../contexts/useUserNav'
-import { BOTTOM_TOASTER_ID } from './BottomToaster'
+import { BOTTOM_TOASTER_ID } from './bottomToast'
 import { formatSpeed } from '../../utils/formatSpeed'
 import { localizeError } from '../../utils/localizeError'
 

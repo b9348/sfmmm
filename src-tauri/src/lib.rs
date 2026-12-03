@@ -175,6 +175,10 @@ pub fn run() {
             db::mod_edit_discard_workspace,
             db::db_imgbed_upload_file,
             db::db_cancel_imgbed_upload,
+            db::polyglot_upload::db_polyglot_upload_zip,
+            db::polyglot::db_restore_polyglot_drop,
+            db::image_proxy::image_proxy_base,
+            db::image_proxy::image_proxy_url,
             db::db_delete_imgbed_file,
             db::db_cleanup_imgbed_images,
             db::db_get_version,
@@ -183,6 +187,7 @@ pub fn run() {
             db::db_like_mod, db::db_unlike_mod,
             db::db_rate_mod, db::db_unrate_mod, db::db_boost_mod, db::db_unboost_mod,
             db::db_check_updates,
+            db::db_client_policy,
             db::db_fetch_latest,
             db::gh::db_gh_latest_release,
             db::hash::db_preflight_mod,
@@ -303,6 +308,11 @@ pub fn run() {
 
             // 图床双线路启动测速（后台异步，不阻塞启动；仅 auto 模式采信结果）
             tauri::async_runtime::spawn(db::cdn::probe());
+
+            // 图片图种本地代理：绑定环回端口；失败时前端 imageProxyUrl 自动回退原图 URL。
+            if let Err(e) = db::image_proxy::start() {
+                log::warn!("[image-proxy] 启动失败，图片将直连图床: {e}");
+            }
 
             // 窗口几何恢复（窗口在 tauri.conf.json 中 visible:false）：
             // 此处先同步应用上次尺寸/位置，WebView 首帧渲染完成后由前端调用 show()，

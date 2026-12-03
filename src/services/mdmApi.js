@@ -49,7 +49,12 @@ export async function sendToMdm(fileUrl) {
  */
 export async function copyText(text) {
   try {
-    await navigator.clipboard.writeText(text)
+    // 个别 WebView 在窗口未聚焦时 clipboard.writeText 会长期 pending；
+    // 不允许它阻塞后续 toast/兜底提示，2 秒内未完成就走 execCommand 回退。
+    await Promise.race([
+      navigator.clipboard.writeText(text),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('clipboard timeout')), 2000)),
+    ])
     return true
   } catch {
     // 回退路径：老式选区复制，仅在上面的 API 不可用时走到

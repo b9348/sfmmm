@@ -92,8 +92,17 @@ pub(crate) fn baseline_fingerprints(
     meta: &WorkspaceMeta,
 ) -> (HashMap<String, String>, Option<HashMap<String, String>>) {
     let base_path = dir.join("base.zip");
-    if base_path.is_file() && hash_matches(&base_path, &meta.base_file_hash) {
-        if let Ok(file) = File::open(&base_path) {
+    if base_path.is_file() && package_hash_matches(&base_path, &meta.base_file_hash) {
+        // 底包是可读 zip 的前提是 plain 副本已经针对当前 base.zip 生成；
+        // 这里主动 ensure，避免用到上一代残留的 base.plain.zip。
+        if ensure_base_plain(dir).is_err() {
+            return (
+                crate::db::hash::parse_file_hashes_opt(Some(meta.base_file_hashes.clone())),
+                None,
+            );
+        }
+        let read_path = base_read_path(dir);
+        if let Ok(file) = File::open(&read_path) {
             if let Ok(mut archive) = ZipArchive::new(file) {
                 let mut by_name = HashMap::new();
                 let mut by_path = HashMap::new();
@@ -158,11 +167,13 @@ pub(crate) fn build_package_inner(dir: &Path, mut meta: WorkspaceMeta) -> Result
     }
     // 打包前校验：base.zip 必须仍是该工作区记录的基线，避免打开后被替换的
     // 本地原包参与打包，导致新包与 DB 乐观锁基线（base_file_hash）对不上。
-    if !hash_matches(&base_path, &meta.base_file_hash) {
+    if !package_hash_matches(&base_path, &meta.base_file_hash) {
         return Err("本地原压缩包与文件记录不一致（可能已被替换），请重新打开工作区".to_string());
     }
+    ensure_base_plain(dir)?;
 
-    let base_file = fs::File::open(&base_path).map_err(|e| format!("打开原压缩包失败: {e}"))?;
+    let read_path = base_read_path(dir);
+    let base_file = fs::File::open(&read_path).map_err(|e| format!("打开原压缩包失败: {e}"))?;
     let mut archive = ZipArchive::new(base_file).map_err(|e| format!("原文件不是有效 zip: {e}"))?;
     let out_file = fs::File::create(&tmp_path).map_err(|e| format!("创建新压缩包失败: {e}"))?;
     let mut writer = ZipWriter::new(out_file);
@@ -366,7 +377,7 @@ pub(crate) fn build_package_inner(dir: &Path, mut meta: WorkspaceMeta) -> Result
 
     // 打包结束后再校验一次基线 sha256：打包期间 base.zip 若被并发操作/外部改动，
     // 新包内容已不可信，直接丢弃并要求重新打开工作区。
-    if !hash_matches(&base_path, &meta.base_file_hash) {
+    if !package_hash_matches(&base_path, &meta.base_file_hash) {
         let _ = fs::remove_file(&out_path);
         return Err("打包期间原压缩包被改动，已丢弃新包，请重新打开工作区".to_string());
     }

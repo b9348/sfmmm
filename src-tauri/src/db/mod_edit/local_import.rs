@@ -324,7 +324,10 @@ struct BaseArchive {
 }
 
 fn open_base_archive(dir: &Path, category: &str, mod_key: &str) -> Result<BaseArchive, String> {
-    let base_path = dir.join("base.zip");
+    // 本地导入可能和“下载的 7z 底包”共用工作区；读取前确保 plain 副本
+    // 绑定的是当前 base.zip，不能直接信任残留的 base.plain.zip。
+    ensure_base_plain(dir)?;
+    let base_path = base_read_path(dir);
     let file =
         File::open(&base_path).map_err(|e| format!("打开底包失败，无法取回原内容: {e}"))?;
     let mut zip = ZipArchive::new(file).map_err(|e| format!("底包不是有效 zip: {e}"))?;
@@ -491,13 +494,12 @@ pub(crate) fn build_from_local_source(
     let needs_base = !base_fallback.is_empty();
     if needs_base {
         let base_path = dir.join("base.zip");
-        if !base_path.is_file() || !hash_matches(&base_path, &meta.base_file_hash) {
+        if !base_path.is_file() || !package_hash_matches(&base_path, &meta.base_file_hash) {
             return Err(
                 "保留未改动条目需要底包取回原内容，但本地底包不可用；请重新打开面板后重试"
                     .to_string(),
             );
-        }
-    }
+        }    }
 
     let out_path = dir.join("package.zip");
     let tmp_path = dir.join("package.zip.tmp");

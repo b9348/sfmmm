@@ -29,7 +29,7 @@ import BoostPanel from './BoostPanel'
 import { getDb, getGamePath } from '../../services/dbHelper'
 import { BackButton, CategoryBadge, FloatingActions, UserLink, OfflineCacheNotice, GameVersionBanner } from '../../components'
 import { NoticeBar } from '../../components/common/NoticeBar'
-import { BOTTOM_TOASTER_ID } from '../../components/common/BottomToaster'
+import { BOTTOM_TOASTER_ID, showBottomToast } from '../../components/common/bottomToast'
 import { RatingStarsInteractiveDisplay } from '../../components/common/RatingStars'
 import { LANGUAGES, LANG_LABELS } from '../../i18n/languages'
 import { localizeError } from '../../utils/localizeError'
@@ -253,6 +253,47 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   const [forceDeleting, setForceDeleting] = useState(false)
   // 强制删除结果提示：与讨论区/我的模组一致的全局右下角 Toaster
   const { dispatchToast } = useToastController(BOTTOM_TOASTER_ID)
+  // 仅下载完成 toast：详情页与全局下载中心可能各自持有一条指向同一文件的 done
+  // 任务，同一批进度里按输出路径只提示一次；跨批仍按 taskId 去重，这样删除后再次
+  // 下载同一个路径时仍会弹新 toast，历史已下载也不会补弹。
+  const archiveToastIdsRef = useRef(new Set())
+  const archiveToastReadyRef = useRef(false)
+  useEffect(() => {
+    const tasks = Object.values(archiveProgress || {})
+    if (!archiveToastReadyRef.current) {
+      // 挂载后的第一次 effect 立即建立基线：把此刻已经存在的 done 任务
+      // 登记为历史，之后新出现的任务才弹 toast。
+      // 不能等到“第一次看到非空任务”才 ready：小文件可能在组件首次渲染和
+      // effect 之间就下载完成，第一次看到的状态直接是 done，会被误判成历史。
+      for (const task of tasks) {
+        if (task?.taskId && task.status === 'done') archiveToastIdsRef.current.add(task.taskId)
+      }
+      archiveToastReadyRef.current = true
+      return
+    }
+    const seenPaths = new Set()
+    for (const task of tasks) {
+      if (!task?.taskId || task.status !== 'done' || archiveToastIdsRef.current.has(task.taskId)) continue
+      // 恢复快照是历史任务，不是本次页面生命周期内新完成的下载；不能补弹 toast。
+      if (task.restored) {
+        archiveToastIdsRef.current.add(task.taskId)
+        continue
+      }
+      const pathKey = task.path || `id:${task.taskId}`
+      if (seenPaths.has(pathKey)) {
+        archiveToastIdsRef.current.add(task.taskId)
+        continue
+      }
+      seenPaths.add(pathKey)
+      archiveToastIdsRef.current.add(task.taskId)
+      showBottomToast({
+        title: t('workshop.downloadOnlyDone'),
+        body: [task.path, t('workshop.archiveRestoredHint')].filter(Boolean).join('\n'),
+        intent: 'success',
+        timeout: 4000,
+      })
+    }
+  }, [archiveProgress, t])
   const [applyOpen, setApplyOpen] = useState(false)
   const [applyScope, setApplyScope] = useState('lang_all')
   const [applyReason, setApplyReason] = useState('')
@@ -668,6 +709,12 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
       // 去 sfmmmDownloads 里翻，等于比改造前还退了一步。
       if (res?.status === 'exists') {
         setArchiveInfo({ text: t('workshop.downloadOnlyExists'), path: res.path || '' })
+        showBottomToast({
+          title: t('workshop.downloadOnlyExists'),
+          body: [res.path, t('workshop.archiveExistsHint')].filter(Boolean).join('\n'),
+          intent: 'info',
+          timeout: 4000,
+        })
       }
       // started / downloading（后者是复用后端既有任务）：进度统一由全局下载中心
       // 从 archive-download-progress 事件同步，本页不做任何占位或映射。
@@ -702,6 +749,12 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
       if (res?.sent) {
         setArchiveChoice(null)
         setArchiveInfo({ text: t('workshop.mdmSent') })
+        showBottomToast({
+          title: t('workshop.mdmSent'),
+          body: t('workshop.mdmDragHint'),
+          intent: 'success',
+          timeout: 8000,
+        })
         return
       }
       // 没送进去就复制地址：不追问原因，用户拿到地址即可自己处理。
@@ -713,8 +766,15 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         text: copied ? t('workshop.mdmUrlCopied') : t('workshop.mdmCopyFailed'),
         tone: copied ? undefined : 'error',
       })
-      // 复制成功就关掉弹窗；失败时留在弹窗里，让用户从回填的输入框手动复制
-      if (copied) setArchiveChoice(null)
+      if (copied) {
+        setArchiveChoice(null)
+        showBottomToast({
+          title: t('workshop.mdmUrlCopied'),
+          body: t('workshop.mdmDragHint'),
+          intent: 'success',
+          timeout: 8000,
+        })
+      }
     } catch (e) {
       setArchiveInfo({ text: String(e?.message || e), tone: 'error' })
     } finally {

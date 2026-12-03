@@ -4,6 +4,7 @@ import { makeStyles, mergeClasses, tokens, Button, Tooltip, Spinner, useThemeCla
 import { Dismiss24Regular, ArrowMaximize24Regular, ZoomIn24Regular, ZoomOut24Regular, ArrowCounterclockwise24Regular, CaretLeft24Regular, CaretRight24Regular, ImageOffRegular } from '@fluentui/react-icons'
 import { useTranslation } from 'react-i18next'
 import { cdnUrl } from '../../services/cdnApi'
+import { imageProxyUrl } from '../../services/imageProxy'
 
 const MIN_SCALE = 0.1
 const MAX_SCALE = 10
@@ -138,9 +139,16 @@ export function Lightbox({ src, images, alt = '', onClose }) {
   const [imageLoading, setImageLoading] = useState(true)
   // 当前大图是否加载失败：失败后显示明确占位而不是破图
   const [imageError, setImageError] = useState(false)
+  // 代理失败后只对当前图回退直链一次；切图时按 activeSrc 自动恢复代理。
+  const [proxyFailSrc, setProxyFailSrc] = useState(null)
   const imgRef = useRef(null)
   const dragging = useRef(false)
   const dragStart = useRef({ x: 0, y: 0, ox: 0, oy: 0 })
+
+  const directSrc = cdnUrl(activeSrc)
+  const proxiedSrc = imageProxyUrl(directSrc)
+  const useProxy = proxiedSrc !== directSrc && proxyFailSrc !== activeSrc
+  const displaySrc = useProxy ? proxiedSrc : directSrc
 
   // 灯箱打开/父级切换图片时同步当前图
   useEffect(() => {
@@ -164,7 +172,7 @@ export function Lightbox({ src, images, alt = '', onClose }) {
       const url = list[(j + list.length) % list.length]
       if (url && url !== activeSrc) {
         const im = new Image()
-        im.src = url
+        im.src = imageProxyUrl(cdnUrl(url))
       }
     }
   }, [activeSrc, list])
@@ -306,7 +314,7 @@ export function Lightbox({ src, images, alt = '', onClose }) {
         <img
           ref={imgRef}
           className={styles.image}
-          src={cdnUrl(activeSrc)}
+          src={displaySrc}
           alt={alt || 'preview'}
           style={{ transform, visibility: imageError ? 'hidden' : 'visible' }}
           onLoad={() => {
@@ -314,6 +322,13 @@ export function Lightbox({ src, images, alt = '', onClose }) {
             setImageError(false)
           }}
           onError={() => {
+            if (useProxy) {
+              // 代理运行中失败（502/超时）：切原始地址再试一次，不直接显示破图。
+              setProxyFailSrc(activeSrc)
+              setImageLoading(true)
+              setImageError(false)
+              return
+            }
             setImageLoading(false)
             setImageError(true)
           }}

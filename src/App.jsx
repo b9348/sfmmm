@@ -1,6 +1,8 @@
 import { useState, useEffect, useReducer, useRef, useCallback, lazy, Suspense } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import { FluentProvider, webLightTheme, webDarkTheme, Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, DialogTrigger, Button, Text, Toaster, Spinner } from '@fluentui/react-components'
+import { BottomToaster } from './components/common/BottomToaster'
+
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components'
 // 常驻骨架组件走具体文件路径，不经 `./components` 桶文件：桶文件 re-export 了
 // components 目录下全部组件，会把只被页面用到的弹窗/表单也拉进首屏模块图。
@@ -8,7 +10,8 @@ import { TabNavigation } from './components/layout/TabNavigation'
 import { WelcomeScreen } from './components/WelcomeScreen'
 import { TitleBar } from './components/TitleBar'
 import SpotlightGuide from './components/common/SpotlightGuide'
-import { BottomToaster } from './components/common/BottomToaster'
+import { DropRestoreToast } from './components/common/DropRestoreToast'
+import { ClientOutdatedDialog } from './components/common/ClientOutdatedDialog'
 
 // 页面级模块按需加载：首屏只装载侧栏、标题栏与 Provider 骨架，切到哪个 tab 才去
 // 取哪个页面的代码。原先经 `./modules` 桶文件全量静态导入，tiptap / jszip / marked
@@ -739,6 +742,8 @@ function App() {
       </AuthProvider>
       <Toaster position="top-end" />
       <BottomToaster />
+      <ClientOutdatedDialog />
+      {!isMobile && <DropRestoreToast />}
     </FluentProvider>
   )
 }

@@ -49,6 +49,7 @@ const DBERR_I18N_KEY = {
   QUERY_TIMEOUT: 'errors.queryTimeout',
   POOL_BUSY: 'errors.serverBusy',
   AUTH_FAILED: 'errors.authFailed',
+  CLIENT_PUBLISH_OUTDATED: 'errors.clientPublishOutdated',
   NETWORK: 'errors.network',
 }
 
@@ -180,13 +181,39 @@ const FALLBACK_ONLY_COMMANDS = new Set([
  * 监听它即可立即重拉，不必轮询。detail = { command, families }
  */
 export const CACHE_INVALIDATED_EVENT = 'sfmmm:cache-invalidated'
+// 服务端 426（CLIENT_OUTDATED）事件：App 根节点的全局升级弹窗监听它。
+export const CLIENT_OUTDATED_EVENT = 'sfmmm:client-outdated'
 // 缓存优先命中后，后台网络刷新成功：页面据此立即撤掉「正在使用缓存」提示，
 // 不再等 6 秒 toast 自然消失（接口已经返回内容时继续提示会误导用户）。
 export const CACHE_REVALIDATED_EVENT = 'sfmmm:cache-revalidated'
 
+let clientOutdatedDetail = null
+
 function dispatchCacheInvalidated(command, families) {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent(CACHE_INVALIDATED_EVENT, { detail: { command, families } }))
+}
+
+export function notifyClientOutdated(raw) {
+  if (typeof window === 'undefined') return
+  const { code, message } = parseDbError(raw)
+  if (code !== 'CLIENT_OUTDATED') return
+  // 事件可能早于 App 根节点的监听 effect，保留一份快照供弹窗挂载时补读。
+  clientOutdatedDetail = { message }
+  window.dispatchEvent(new CustomEvent(CLIENT_OUTDATED_EVENT, { detail: clientOutdatedDetail }))
+}
+
+/** 读取最近一次 426 详情；未发生过返回 null。 */
+export function getClientOutdatedDetail() {
+  return clientOutdatedDetail
+}
+
+/** 订阅 426 详情变化，供 useSyncExternalStore 使用。 */
+export function subscribeClientOutdated(callback) {
+  if (typeof window === 'undefined') return () => {}
+  const handler = () => callback()
+  window.addEventListener(CLIENT_OUTDATED_EVENT, handler)
+  return () => window.removeEventListener(CLIENT_OUTDATED_EVENT, handler)
 }
 
 // 写命令成功后需失效的缓存命令族（整族失效而非精确定位：
@@ -289,7 +316,13 @@ export async function dbCall(command, args = {}, mapResult, opts = {}) {
       }
       return result
     } catch (e) {
-      dbRequestEnd(false)
+      // 426 是服务端明确拒绝旧版本，不是网络故障；发包/收包都成功，
+      // 网络指示灯不应因此变红，否则会把“版本过旧”误导成“服务器挂了”。
+      // 发布门禁 403 CLIENT_PUBLISH_OUTDATED 同理：这是服务端策略明确拒绝，
+      // 也不是网络层失败。
+      const { code } = parseDbError(e)
+      dbRequestEnd(code === 'CLIENT_OUTDATED' || code === 'CLIENT_PUBLISH_OUTDATED')
+      notifyClientOutdated(e)
       throw e
     }
   }
@@ -338,6 +371,7 @@ export async function dbCall(command, args = {}, mapResult, opts = {}) {
     if (code === 'AUTH_FAILED' && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('sfmmm:auth-expired'))
     }
+    if (code === 'CLIENT_OUTDATED') notifyClientOutdated(raw)
     throw error
   }
 }

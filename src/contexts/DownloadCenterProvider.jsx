@@ -130,7 +130,8 @@ export function DownloadCenterProvider({ children }) {
       try {
         const rows = await invoke('db_list_archive_tasks')
         if (cancelled) return
-        insertMissing((rows || []).map(normalizeArchive))
+        // 恢复出来的仅下载任务都是历史快照；打上标记，详情页据此不补弹 done toast。
+        insertMissing((rows || []).map((task) => ({ ...normalizeArchive(task), restored: true })))
       } catch (e) {
         // 旧版后端没有该命令时（热更新场景）静默跳过
         console.warn('[DownloadCenter] 恢复仅下载任务失败:', e)

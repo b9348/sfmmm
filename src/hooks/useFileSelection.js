@@ -29,6 +29,8 @@ export async function selectModFiles({ category, gamePath }) {
         if (entry.isDirectory) {
           await collectDir(`${dirPath}/${entry.name}`, fullPath)
         } else if (entry.isFile) {
+          // 成品 ZIP 不再作为输入；v2 目录里的普通资源仍按原样收集。
+          if (entry.name.toLowerCase().endsWith('.zip')) continue
           const data = await readFile(`${dirPath}/${entry.name}`)
           files.push({ name: fullPath, data, size: data.byteLength })
         }
@@ -41,10 +43,15 @@ export async function selectModFiles({ category, gamePath }) {
   if (category === 'composite') {
     const selected = await open({ multiple: true, filters: [{ name: 'All Files', extensions: ['*'] }] })
     if (!selected || selected.length === 0) return []
-    const selections = selected.map(p => ({ path: p, isDirectory: false }))
+    const selections = selected
+      .filter(p => !p.toLowerCase().endsWith('.zip'))
+      .map(p => ({ path: p, isDirectory: false }))
+    if (selections.length === 0) return []
     const { files } = await collectSelection({ selections, gamePath })
     if (files.length === 0) return []
-    return files.map(f => ({ zipPath: f.zipPath, data: f.data, size: f.size, isDir: false }))
+    return files
+      .filter(f => !(f.zipPath || f.name || '').toLowerCase().endsWith('.zip'))
+      .map(f => ({ zipPath: f.zipPath, data: f.data, size: f.size, isDir: false }))
   }
 
   if (category === 'dll') {
@@ -59,8 +66,9 @@ export async function selectModFiles({ category, gamePath }) {
     return files
   }
 
-  // v1 (default)
-  const selected = await open({ multiple: true, filters: [{ name: 'Mod Files', extensions: ['json', 'code', 'txt', 'zip'] }] })
+  // v1 (default)：只允许单文件 mod 源码；成品 ZIP 不再由作者上传，
+  // 由客户端打包成图种后上传。
+  const selected = await open({ multiple: true, filters: [{ name: 'Mod Files', extensions: ['json', 'code', 'txt'] }] })
   if (!selected || selected.length === 0) return []
   const files = []
   const baseDir = category === 'v1' && gamePath ? `${gamePath}\\CustomMissions` : null

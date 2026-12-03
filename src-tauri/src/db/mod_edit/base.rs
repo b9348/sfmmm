@@ -9,6 +9,7 @@ use std::time::UNIX_EPOCH;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
+use zip::ZipArchive;
 
 use crate::db::download::{download_file, DEFAULT_DOWNLOAD_THREADS, DOWNLOAD_CONNECT_TIMEOUT};
 
@@ -18,6 +19,8 @@ use crate::db::download::{download_file, DEFAULT_DOWNLOAD_THREADS, DOWNLOAD_CONN
 const BASE_CACHE_ROOT: &str = "edit_base_cache";
 const BASE_CACHE_TTL_SECS: i64 = 30 * 24 * 3600;
 const BASE_CACHE_QUOTA_BYTES: u64 = 1024 * 1024 * 1024;
+const BASE_PLAIN_NAME: &str = "base.plain.zip";
+const BASE_PLAIN_SOURCE_NAME: &str = "base.plain.source";
 
 
 /// 读取该语言现有文件行（由服务端做权限校验）。
@@ -78,6 +81,112 @@ pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+/// 底包的可读路径。7z 图种不能直接交给 `ZipArchive`（它只认 ZIP 前缀），
+/// 下载/缓存后会在旁边生成一个无密码的 `base.plain.zip`；旧 ZIP 图种本身
+/// 就带前缀，ZipArchive 能直接打开，不需要副本。
+pub(crate) fn base_read_path(dir: &Path) -> PathBuf {
+    let plain = dir.join(BASE_PLAIN_NAME);
+    let source = dir.join(BASE_PLAIN_SOURCE_NAME);
+    // 只有 plain 和它的来源指纹同时存在时才敢复用。来源文件在
+    // ensure_base_plain 生成 plain 后写入；没有它说明是旧版本残留，
+    // 或当前 base.zip 已经换过，不能拿旧 plain 当新底包。
+    if plain.is_file() && source.is_file() {
+        plain
+    } else {
+        dir.join("base.zip")
+    }
+}
+
+/// 确保工作区里有一份可被 `ZipArchive` 读取的底包。
+/// 只对 7z 内层生成 `base.plain.zip`；plain 必须与当前 base.zip 的内层
+/// hash 绑定，不能仅凭“能打开”就复用上一代副本。
+pub(crate) fn ensure_base_plain(dir: &Path) -> Result<(), String> {
+    let container = dir.join("base.zip");
+    if !container.is_file() {
+        return Err("底包不存在，无法生成可读 ZIP".to_string());
+    }
+    let info = crate::db::polyglot::detect_container(&container)
+        .map_err(|e| format!("识别底包格式失败: {e}"))?;
+    let plain = dir.join(BASE_PLAIN_NAME);
+    let source = dir.join(BASE_PLAIN_SOURCE_NAME);
+    if info.format != crate::db::polyglot::InnerFormat::SevenZ {
+        // 旧 ZIP 图种/普通 ZIP 可以由 ZipArchive 直接读；清掉可能残留的
+        // 7z 展开副本和来源指纹，避免和当前底包不是同一代。
+        let _ = fs::remove_file(&plain);
+        let _ = fs::remove_file(&source);
+        return Ok(());
+    }
+
+    let current_hash = crate::db::polyglot::package_hash(&container)
+        .map_err(|e| format!("计算底包内层 hash 失败: {e}"))?;
+    if plain.is_file() && source.is_file() {
+        let source_matches = fs::read_to_string(&source)
+            .ok()
+            .map(|value| value.trim().eq_ignore_ascii_case(&current_hash))
+            .unwrap_or(false);
+        if source_matches {
+            if let Ok(file) = fs::File::open(&plain) {
+                if ZipArchive::new(file).is_ok() {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    let _ = fs::remove_file(&plain);
+    let _ = fs::remove_file(&source);
+    crate::db::polyglot::restore_zip(&container, &plain)
+        .map_err(|e| format!("底包 7z 还原成 ZIP 失败: {e}"))?;
+    // 侧车文件是 plain 与当前 base.zip 的绑定凭证；写不进去就不要留下
+    // 一个无法证明来源的 plain，宁可下次重新还原。
+    let tmp_source = source.with_extension("source.tmp");
+    let _ = fs::remove_file(&tmp_source);
+    if let Err(e) = fs::write(&tmp_source, format!("{current_hash}\n")) {
+        let _ = fs::remove_file(&tmp_source);
+        let _ = fs::remove_file(&plain);
+        return Err(format!("写入底包来源指纹失败: {e}"));
+    }
+    if let Err(e) = fs::rename(&tmp_source, &source) {
+        let _ = fs::remove_file(&tmp_source);
+        let _ = fs::remove_file(&plain);
+        return Err(format!("保存底包来源指纹失败: {e}"));
+    }
+    Ok(())
+}
+
+pub(crate) fn remove_base_files(dir: &Path) {
+    let _ = fs::remove_file(dir.join("base.zip"));
+    let _ = fs::remove_file(dir.join(BASE_PLAIN_NAME));
+    let _ = fs::remove_file(dir.join(BASE_PLAIN_SOURCE_NAME));
+}
+
+/// 底包文件校验：旧普通 ZIP 比整文件 SHA-256；新图种比内层容器的 SHA-256
+/// （7z 或旧 ZIP）。先试整文件是为了保持旧 CDN 带尾随垃圾的包仍能通过，
+/// 再回退到内层 hash。
+pub(crate) fn package_hash_matches(path: &Path, expected: &str) -> bool {
+    let expected = expected.trim();
+    if expected.is_empty() {
+        return false;
+    }
+    // 新图种直接比内层，避免为了旧格式兼容每次先读一遍 20MB 外层。
+    if crate::db::polyglot::zip_offset(path)
+        .map(|offset| offset > 0)
+        .unwrap_or(false)
+    {
+        return crate::db::polyglot::package_hash(path)
+            .map(|actual| actual.eq_ignore_ascii_case(expected))
+            .unwrap_or(false);
+    }
+    if sha256_file(path)
+        .map(|actual| actual.eq_ignore_ascii_case(expected))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    crate::db::polyglot::package_hash(path)
+        .map(|actual| actual.eq_ignore_ascii_case(expected))
+        .unwrap_or(false)
+}
+
 /// 校验文件 sha256 是否与记录一致（忽略大小写差异）。
 pub(crate) fn hash_matches(path: &Path, expected: &str) -> bool {
     sha256_file(path)
@@ -92,11 +201,17 @@ async fn fetch_base_zip(
     expected_hash: &str,
 ) -> Result<(), String> {
     download_base_zip(file_url, target).await?;
-    if !hash_matches(target, expected_hash) {
+    if !package_hash_matches(target, expected_hash) {
         let _ = fs::remove_file(target);
         return Err(
             "下载的原压缩包与文件记录不一致（可能命中了 CDN 旧副本），请稍后重试".to_string(),
         );
+    }
+    if let Some(dir) = target.parent() {
+        if let Err(e) = ensure_base_plain(dir) {
+            remove_base_files(dir);
+            return Err(e);
+        }
     }
     Ok(())
 }
@@ -125,7 +240,7 @@ pub(crate) fn copy_from_base_cache(app: &tauri::AppHandle, target: &Path, hash: 
     let Some(cache) = base_cache_file(app, hash) else {
         return false;
     };
-    if !cache.is_file() || !hash_matches(&cache, hash) {
+    if !cache.is_file() || !package_hash_matches(&cache, hash) {
         return false;
     }
     let part = target.with_extension("zip.part");
@@ -134,7 +249,7 @@ pub(crate) fn copy_from_base_cache(app: &tauri::AppHandle, target: &Path, hash: 
         let _ = fs::remove_file(&part);
         return false;
     }
-    if !hash_matches(&part, hash) {
+    if !package_hash_matches(&part, hash) {
         let _ = fs::remove_file(&part);
         return false;
     }
@@ -146,6 +261,12 @@ pub(crate) fn copy_from_base_cache(app: &tauri::AppHandle, target: &Path, hash: 
         }
         log::warn!("缓存原包落盘失败，已删除旧文件重试: {e}");
     }
+    if let Some(dir) = target.parent() {
+        if ensure_base_plain(dir).is_err() {
+            remove_base_files(dir);
+            return false;
+        }
+    }
     true
 }
 
@@ -154,7 +275,7 @@ fn store_base_cache(app: &tauri::AppHandle, src: &Path, hash: &str) {
     let Some(cache) = base_cache_file(app, hash) else {
         return;
     };
-    if cache.is_file() && hash_matches(&cache, hash) {
+    if cache.is_file() && package_hash_matches(&cache, hash) {
         return;
     }
     let Some(parent) = cache.parent() else {
@@ -165,7 +286,7 @@ fn store_base_cache(app: &tauri::AppHandle, src: &Path, hash: &str) {
     }
     let tmp = cache.with_extension("zip.part");
     let _ = fs::remove_file(&tmp);
-    if fs::copy(src, &tmp).is_err() || !hash_matches(&tmp, hash) {
+    if fs::copy(src, &tmp).is_err() || !package_hash_matches(&tmp, hash) {
         let _ = fs::remove_file(&tmp);
         return;
     }
@@ -241,7 +362,8 @@ pub(crate) async fn ensure_base_zip(
     expected_hash: &str,
 ) -> Result<(), String> {
     let target = dir.join("base.zip");
-    if target.is_file() && hash_matches(&target, expected_hash) {
+    if target.is_file() && package_hash_matches(&target, expected_hash) {
+        ensure_base_plain(dir)?;
         let app_for_cache = app.clone();
         let src = target.clone();
         let hash = expected_hash.to_string();
@@ -249,15 +371,19 @@ pub(crate) async fn ensure_base_zip(
         let _ = tokio::task::spawn_blocking(move || store_base_cache(&app_for_cache, &src, &hash));
         return Ok(());
     }
-    let _ = fs::remove_file(&target);
+    remove_base_files(&dir);
     if copy_from_base_cache(app, &target, expected_hash) {
         log::info!("命中本地原包缓存: {expected_hash}");
+        // 缓存里是原始 base.zip（可能是 7z 图种）；调用方随后会用
+        // base_read_path 读它，必须在这里把 plain 副本准备好。
+        ensure_base_plain(dir)?;
         return Ok(());
     }
     if file_url.trim().is_empty() {
         return Err("该语言文件记录缺少下载地址".to_string());
     }
     fetch_base_zip(file_url, &target, expected_hash).await?;
+    ensure_base_plain(dir)?;
     let app_for_cache = app.clone();
     let src = target.clone();
     let hash = expected_hash.to_string();

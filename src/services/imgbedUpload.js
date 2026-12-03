@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { join, tempDir } from '@tauri-apps/api/path'
 import { writeFile, remove } from '@tauri-apps/plugin-fs'
+import { notifyClientOutdated } from './dbCall'
 
 /**
  * @param {File|Blob} file 待上传内容（需带 name；Blob 可用 options.fileName 指定）
@@ -24,6 +25,8 @@ export async function uploadBlobViaTempFile(file, {
   channel = 'telegram',
   uploadNameType = null,
   fileName,
+  polyglot = false,
+  imagePolyglot = false,
   onProgress,
   signal,
 } = {}) {
@@ -61,14 +64,22 @@ export async function uploadBlobViaTempFile(file, {
     // listen 期间可能已被取消：进入 Rust 上传前再确认一次，避免取消信号早于注册而失效
     if (signal?.aborted) throw new Error('上传已取消')
 
-    const res = await invoke('db_imgbed_upload_file', {
-      file_path: tempPath,
-      file_name: name,
-      folder,
-      channel,
-      upload_name_type: uploadNameType,
-      upload_id: uploadId,
-    })
+    const res = polyglot
+      ? await invoke('db_polyglot_upload_zip', {
+        zip_path: tempPath,
+        file_name: name,
+        folder,
+        upload_id: uploadId,
+      })
+      : await invoke('db_imgbed_upload_file', {
+        file_path: tempPath,
+        file_name: name,
+        folder,
+        channel,
+        upload_name_type: uploadNameType,
+        upload_id: uploadId,
+        image_polyglot: imagePolyglot,
+      })
     if (!res?.success) {
       throw new Error(res?.message || 'ImgBed upload failed')
     }
@@ -77,8 +88,15 @@ export async function uploadBlobViaTempFile(file, {
       src: res.data?.src || '',
       publicUrl: res.data?.public_url || '',
       url: res.data?.url || res.data?.public_url || res.data?.src || '',
+      // 图种上传会额外返回内层 hash / 外层大小 / 原 .zip 名
+      file_hash: res.data?.file_hash || '',
+      file_size: res.data?.file_size || 0,
+      file_name: res.data?.file_name || name,
+      polyglot: !!res.data?.polyglot,
     }
   } catch (err) {
+    // 上传走 Tauri invoke，不经过 dbCall 的 catch；这里补一次 426 广播。
+    notifyClientOutdated(err)
     // Tauri 命令返回 Err(String) 时 invoke 以字符串 reject，统一转成 Error，
     // 保证调用方 e.message 不为空
     throw err instanceof Error ? err : new Error(String(err))

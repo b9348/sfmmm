@@ -592,6 +592,7 @@
     "publishMod": "Mod を公開",
     "agentPublishNotice": "AI エージェント + スキル + CLI でも Mod の公開・編集ができます。一括操作や自動化に便利です。",
     "agentSkillLink": "スキルの使い方を見る",
+    "clientUpdateRequired": "このクライアントは古いため、Mod の公開・編集には {{version}} 以降への更新が必要です。",
     "modId": "Mod ID *",
     "isOriginalLabel": "完全オリジナル（他人のコンテンツ未改変）",
     "isOriginalBadge": "オリジナル",
@@ -775,6 +776,9 @@
     "mdmSent": "MDM に引き渡しました",
     "mdmUrlCopied": "ダウンロード URL をコピーしました",
     "mdmCopyFailed": "コピーに失敗しました。下の URL を手動でコピーしてください",
+    "mdmDragHint": "MDM がポリグロットファイルをダウンロードしたら、このウィンドウにドラッグすると通常の ZIP に復号できます。",
+    "archiveRestoredHint": "ポリグロットは通常の ZIP に自動復号されました（旧 ZIP はそのままです）。",
+    "archiveExistsHint": "ファイルは既にダウンロードフォルダにあります。ポリグロットの場合は、このウィンドウにドラッグすると復号できます。",
     "stage": {
       "pending": "待機中",
       "downloading": "ダウンロード中",
@@ -1131,11 +1135,19 @@
     "loginRequired": "先にログインしてください",
     "postDeleted": "このディスカッションは削除されました"
   },
+  "clientOutdated": {
+    "title": "クライアントの更新が必要です",
+    "body": "このバージョンはサポートを終了しました。最新版に更新してから続行してください。",
+    "bodyWithVersion": "このバージョンはサポートを終了しました。{{version}} 以降に更新してから続行してください。",
+    "openUpdate": "ダウンロードページを開く",
+    "quit": "アプリを終了"
+  },
   "errors": {
     "tooManyConnections": "サーバーの接続数が上限に達しました。しばらくしてから再試行してください。",
     "serverBusy": "サーバーが混雑しています。更新して再試行してください。",
     "queryTimeout": "データベースの応答がタイムアウトしました。更新して再試行してください。",
     "authFailed": "ログインの有効期限が切れました。再度ログインしてください。",
+    "clientPublishOutdated": "このクライアントバージョンでは模組を公開・編集できません。最新版に更新して再試行してください。",
     "network": "ネットワークエラーです。接続を確認して再試行してください。"
   },
   "downloadBar": {
@@ -1182,5 +1194,9 @@
     "wsStateAuthRequired": "ログインが無効です。通知ストリームは停止しました",
     "wsStateUnsupported": "現在のサーバーは通知ストリームに対応していません",
     "wsStateDisabled": "通知ストリームは無効です"
+  },
+  "dropRestore": {
+    "successTitle": "ポリグロットを復元しました",
+    "failedTitle": "復元に失敗しました"
   }
 }

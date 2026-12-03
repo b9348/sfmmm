@@ -16,7 +16,7 @@ import { RichTextContent, MarkdownContent } from '../../components/common/RichTe
 import { Lightbox } from '../../components/common/Lightbox'
 import { useImageLightbox } from '../../components/common/useImageLightbox'
 import { BackButton, FloatingActions, UserLink, OfflineCacheNotice } from '../../components'
-import { BOTTOM_TOASTER_ID } from '../../components/common/BottomToaster'
+import { BOTTOM_TOASTER_ID } from '../../components/common/bottomToast'
 import CommentSection from './CommentSection'
 import PollBlock from './PollBlock'
 import BoostPanel from './BoostPanel'

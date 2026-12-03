@@ -161,20 +161,23 @@ pub async fn mod_edit_open_workspace(
     // 2) 原包只复用本地已有的（校验 hash），默认不再主动下载：
     //    作者本地有构建产物时，直接走「本地目录导入」，底包下载是按需路径。
     let base_path = dir.join("base.zip");
-    let mut base_usable = base_path.is_file() && hash_matches(&base_path, &base.file_hash);
+    let mut base_usable = base_path.is_file() && package_hash_matches(&base_path, &base.file_hash);
     if !base_usable && base_path.is_file() {
         // 复用的旧 base.zip 与基线不一致（CDN 旧副本/被改写）：丢弃
-        let _ = fs::remove_file(&base_path);
+        remove_base_files(&dir);
     }
     if !base_usable && want_base {
         ensure_base_zip(&app, &dir, &base.file_url, &base.file_hash).await?;
         base_usable = true;
     }
+    if base_usable {
+        ensure_base_plain(&dir)?;
+    }
 
     // 3) 底包可用时以 zip 条目为准；否则回退到 DB manifest（无需下载即可展示/比对）。
     //    已有本地目录导入（可能含作者新增条目）时保留工作区条目，避免新增条目丢失。
     if base_usable && meta.local_source.is_none() {
-        let p = base_path.clone();
+        let p = base_read_path(&dir);
         match tokio::task::spawn_blocking(move || list_entries(&p))
             .await
             .map_err(|e| format!("解析压缩包任务失败: {e}"))?
@@ -191,7 +194,7 @@ pub async fn mod_edit_open_workspace(
             }
             Err(e) => {
                 // 包损坏：删掉，回退 manifest；只有明确要求下载时才重试
-                let _ = fs::remove_file(&base_path);
+                remove_base_files(&dir);
                 base_usable = false;
                 if want_base {
                     return Err(e);
@@ -276,7 +279,7 @@ pub async fn mod_edit_ensure_base(
     }
 
     ensure_base_zip(&app, &dir, &base.file_url, &base.file_hash).await?;
-    let p = dir.join("base.zip");
+    let p = base_read_path(&dir);
     let entries = tokio::task::spawn_blocking(move || list_entries(&p))
         .await
         .map_err(|e| format!("解析压缩包任务失败: {e}"))??;
@@ -947,7 +950,7 @@ pub async fn mod_edit_build_package(
         let needs_base = !local_base_fallback_paths(&meta).is_empty();
         if needs_base {
             let base_path = dir.join("base.zip");
-            if !(base_path.is_file() && hash_matches(&base_path, &meta.base_file_hash)) {
+            if !(base_path.is_file() && package_hash_matches(&base_path, &meta.base_file_hash)) {
                 if copy_from_base_cache(&app, &base_path, &meta.base_file_hash) {
                     log::info!("命中本地原包缓存（保留未改动条目）: {}", meta.base_file_hash);
                 } else {

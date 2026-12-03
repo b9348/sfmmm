@@ -9,12 +9,13 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { readFile } from '@tauri-apps/plugin-fs'
 import { uploadBlobViaTempFile } from './imgbedUpload'
 import { dbCall } from './dbCall'
+import { MAX_PLAIN_MOD_FILE_BYTES } from './modFileLimits'
 
 const PENDING_PREFIX = 'imgbed://pending/'
 const ALLOWED_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp']
 const ALLOWED_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
-// 图床上传走 telegram 通道，服务端上限 20MB；超出由前端提前拦截
-const MAX_FILE_SIZE = 20 * 1024 * 1024
+// 新图片会套封面成为图种，服务端 20MiB 上限按外层算；原图必须预留封面开销。
+const MAX_FILE_SIZE = MAX_PLAIN_MOD_FILE_BYTES
 
 // 生成唯一 ID
 function generateId() {
@@ -304,6 +305,7 @@ export async function uploadImageToImgbed({ file, folder, description = '' }) {
     channel: 'telegram',
     uploadNameType: 'origin',
     fileName: newName,
+    imagePolyglot: true,
   })
 
   if (!uploaded.url) {

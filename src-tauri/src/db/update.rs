@@ -4,6 +4,12 @@
 
 use crate::db::ApiResponse;
 
+#[tauri::command(rename_all = "snake_case")]
+pub async fn db_client_policy() -> Result<ApiResponse, String> {
+    let value = crate::api::client_policy().await?;
+    Ok(ApiResponse::ok_val(value, "OK"))
+}
+
 /// 通过 Rust reqwest 拉取版本清单（绕过 WebView 对图床文件 30 天强缓存的缓存）
 #[tauri::command(rename_all = "snake_case")]
 pub async fn db_fetch_latest(url: String) -> Result<ApiResponse, String> {

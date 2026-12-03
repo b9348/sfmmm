@@ -84,7 +84,13 @@ pub(crate) struct WorkspaceMeta {
 pub(crate) struct PendingUploadMeta {
     /// 本次发布的幂等标识：workspace_id + 新包 file_hash 派生
     pub(crate) op_id: String,
+    /// 普通 ZIP 的稳定内容 hash（built.file_hash），用于复用判断；
+    /// 不是重加密后容器的 inner hash。
     pub(crate) file_hash: String,
+    /// 实际上传对象（图种内层 AES-256 7z）的 inner hash；
+    /// AES 每次 salt 不同，复用旧地址时必须用旧对象的这个 hash 写库。
+    #[serde(default)]
+    pub(crate) container_hash: String,
     pub(crate) file_name: String,
     pub(crate) file_size: u64,
     pub(crate) file_url: String,

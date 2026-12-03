@@ -88,8 +88,40 @@ pub async fn db_imgbed_upload_file(
     channel: Option<String>,
     upload_name_type: Option<String>,
     upload_id: Option<String>,
+    image_polyglot: Option<bool>,
 ) -> Result<ApiResponse, String> {
     let upload_id = upload_id.unwrap_or_default();
+    let mut file_path = file_path;
+    let mut upload_name = file_name.clone();
+    let mut image_polyglot_out: Option<std::path::PathBuf> = None;
+    let mut image_meta: Option<crate::db::image_polyglot::ImageInfo> = None;
+    if image_polyglot.unwrap_or(false) {
+        let out = std::env::temp_dir().join(format!(
+            "sfmmm-image-polyglot-{}.jpg",
+            uuid::Uuid::new_v4()
+        ));
+        let src = std::path::PathBuf::from(&file_path);
+        let dst = out.clone();
+        let info = tokio::task::spawn_blocking(move || {
+            crate::db::image_polyglot::build_image_polyglot(&src, &dst)
+        })
+        .await
+        .map_err(|e| format!("生成图片图种任务失败: {e}"))?;
+        let info = match info {
+            Ok(info) => info,
+            Err(e) => {
+                let _ = std::fs::remove_file(&out);
+                return Err(e);
+            }
+        };
+        upload_name = match file_name.rsplit_once('.') {
+            Some((stem, _)) if !stem.is_empty() => format!("{stem}.jpg"),
+            _ => format!("{file_name}.jpg"),
+        };
+        file_path = out.to_string_lossy().to_string();
+        image_polyglot_out = Some(out);
+        image_meta = Some(info);
+    }
     let app_for_progress = app.clone();
     let meter = std::sync::Mutex::new(SpeedMeter::new());
     let event_upload_id = upload_id.clone();
@@ -120,7 +152,7 @@ pub async fn db_imgbed_upload_file(
     let result = tokio::select! {
         res = upload_file_streaming(
             file_path,
-            file_name,
+            upload_name,
             folder,
             channel,
             upload_name_type,
@@ -129,13 +161,28 @@ pub async fn db_imgbed_upload_file(
         _ = &mut cancel_rx => Err("上传已取消".to_string()),
     };
 
+    if let Some(out) = image_polyglot_out {
+        let _ = std::fs::remove_file(out);
+    }
+
     if !upload_id.is_empty() {
         if let Ok(mut m) = upload_cancels().lock() {
             m.remove(&upload_id);
         }
     }
 
-    result
+    let mut result = result?;
+    if image_polyglot.unwrap_or(false) {
+        if let Some(data) = result.data.as_mut().and_then(|v| v.as_object_mut()) {
+            data.insert("file_name".into(), serde_json::json!(file_name));
+            data.insert("image_polyglot".into(), serde_json::json!(true));
+            if let Some(info) = image_meta.as_ref() {
+                data.insert("true_mime".into(), serde_json::json!(info.mime));
+                data.insert("real_len".into(), serde_json::json!(info.real_len));
+            }
+        }
+    }
+    Ok(result)
 }
 
 /// 取消进行中的上传：send 取消信号，select! 立即 drop 上传 future 中断 HTTP 请求。
