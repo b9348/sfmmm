@@ -20,10 +20,11 @@ sfmmm --json auth whoami                         # 当前登录 uid（本地解 
 sfmmm --json mod check <modkey>                  # mod_key 是否占用
 sfmmm --json mod detail <modkey> --lang zh       # 详情（含 translations/files/user_permissions）
 sfmmm --json mod list --mine --lang zh           # 我的模组
-sfmmm --json mod create --key <k> --lang zh --name <名称> [--desc ...] [--category v1] [--original]
-sfmmm --json mod update <modkey> --lang zh [--name ...] [--version 1.2.0] [--category ...]
+sfmmm --json mod create --key <k> --lang zh --name <名称> [--desc ...] [--instructions-file <说明.md>] [--category v1] [--original]
+sfmmm --json mod update <modkey> --lang zh [--name ...] [--version 1.2.0] [--instructions-file <说明.md>] [--category ...]
 sfmmm --json mod publish <modkey> --lang zh --source <游戏内目录> [--name ...] [--original true|false] --yes
 sfmmm --json mod publish <modkey> --lang zh --file <zip> --name <名称> [--original true|false] --yes
+sfmmm --json mod publish <modkey> --lang zh --file <zip> --instructions-file <说明.md> --yes
 sfmmm --json mod file delete <modkey> --lang zh --yes
 sfmmm --json mod delete <modkey> --yes
 sfmmm -p -m <modkey> ...                         # publish 快捷方式
@@ -44,6 +45,7 @@ sfmmm -p -m <modkey> ...                         # publish 快捷方式
 5. **category 必填正确**：`v1` / `v2` / `dll` / `composite`（组合）。category 错了会让安装后的逐文件校验失败。
 6. **原创标记可选**：`--original true|false`。新建时不传默认为非原创；更新时**不传则保留原值**（不会误清已有的原创标记），只在明确要改时才传。
 7. **写入必须带 `--yes`**：`publish` / `update` / `create` / `delete` 是写操作，不带 `--yes` 时只打印预览并以退出码 2 拒绝。
+8. **详细说明与图片**：长说明优先用 `--instructions-file <md>`（正文里的相对图片路径按该 md 所在目录解析）；`--instructions` 直接传 Markdown 时相对图片按当前工作目录解析。指向本地图片文件的引用（`![](images/a.png)`，支持 png/jpg/jpeg/gif/webp/bmp/avif，单图 ≤20 MiB）会按 GUI 同款图种流程上传图床并替换成 CDN URL，不需要先手动上传。引用的本地图片不存在、为空或超限时会在写入前直接报错。`--desc` 是纯文本简介，不支持图片。新建带图说明时 CLI 会先创建空说明记录拿到 mod_id、上传图片后再补写说明；图片上传失败会保留已创建的记录，修正后可再用 `mod update` 重试。
 
 ## 删除红线（强制）
 

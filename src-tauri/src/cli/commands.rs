@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use crate::api;
 use crate::cli::args::*;
+use crate::cli::instructions;
 use crate::cli::output;
 use crate::cli_support::{self, Fingerprints};
 use crate::db;
@@ -62,7 +63,11 @@ pub async fn mod_check(args: &CheckArgs, json_mode: bool) -> i32 {
                 .unwrap_or(false);
             output::success(
                 json_mode,
-                if exists { "mod_key 已存在" } else { "mod_key 可用" },
+                if exists {
+                    "mod_key 已存在"
+                } else {
+                    "mod_key 可用"
+                },
                 json!({ "mod_key": args.modkey, "exists": exists }),
             );
             output::EXIT_OK
@@ -185,6 +190,7 @@ fn translation(
 /// 服务端 `db_update_mod` 会用传入值覆盖全部文本字段，不传就会清空，
 /// 所以这里把现有值作为兜底，只用 CLI 显式给出的参数覆盖。
 struct ExistingTranslation {
+    name: String,
     description: String,
     instructions: String,
     changelog: String,
@@ -192,20 +198,36 @@ struct ExistingTranslation {
 
 fn existing_translation(detail: &Value, lang: &str) -> ExistingTranslation {
     let empty = ExistingTranslation {
+        name: String::new(),
         description: String::new(),
         instructions: String::new(),
         changelog: String::new(),
     };
-    let Some(t) = detail
-        .get("translations")
-        .and_then(|m| m.get(lang))
-    else {
+    let Some(t) = detail.get("translations").and_then(|m| m.get(lang)) else {
         return empty;
     };
     ExistingTranslation {
-        description: t.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-        instructions: t.get("instructions").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-        changelog: t.get("changelog").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        name: detail
+            .get("display_name")
+            .and_then(|v| v.as_str())
+            .or_else(|| t.get("name").and_then(|v| v.as_str()))
+            .unwrap_or("")
+            .to_string(),
+        description: t
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        instructions: t
+            .get("instructions")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        changelog: t
+            .get("changelog")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
     }
 }
 
@@ -234,25 +256,154 @@ pub async fn mod_create(args: &ModCreateArgs, json_mode: bool) -> i32 {
             return output::EXIT_ERR;
         }
     };
-    let trans = vec![translation(
-        &args.lang,
-        &args.name,
-        args.desc.as_deref().unwrap_or(""),
-        args.instructions.as_deref().unwrap_or(""),
-        "",
-        "1.0.0",
-    )];
-    match db::db_create_mod(uid, args.key.clone(), trans, Some(cat), Some(args.original)).await {
-        Ok(res) => {
-            if !res.success {
-                output::fail(json_mode, &res.message);
+    let loaded = match instructions::load(
+        args.instructions.as_deref(),
+        args.instructions_file.as_deref(),
+    ) {
+        Ok(l) => l,
+        Err(e) => {
+            output::fail(json_mode, &e);
+            return output::EXIT_ERR;
+        }
+    };
+    let raw_instructions = loaded.as_ref().map(|l| l.text.as_str()).unwrap_or("");
+    let has_images = match loaded.as_ref() {
+        Some(l) => match instructions::validate_local_images(&l.text, &l.base_dir) {
+            Ok(v) => v,
+            Err(e) => {
+                output::fail(json_mode, &e);
                 return output::EXIT_ERR;
             }
-            output::success(json_mode, "模组已创建", res.data.unwrap_or(json!({})));
-            output::EXIT_OK
+        },
+        None => false,
+    };
+    let desc = args.desc.as_deref().unwrap_or("");
+
+    // 没有本地图片：一次创建即可。
+    if !has_images {
+        let trans = vec![translation(
+            &args.lang,
+            &args.name,
+            desc,
+            raw_instructions,
+            "",
+            "1.0.0",
+        )];
+        return match db::db_create_mod(uid, args.key.clone(), trans, Some(cat), Some(args.original))
+            .await
+        {
+            Ok(res) => {
+                if !res.success {
+                    output::fail(json_mode, &res.message);
+                    return output::EXIT_ERR;
+                }
+                output::success(json_mode, "模组已创建", res.data.unwrap_or(json!({})));
+                output::EXIT_OK
+            }
+            Err(e) => {
+                output::fail(json_mode, &e);
+                output::EXIT_ERR
+            }
+        };
+    }
+
+    // 有本地图片：先创建说明为空的记录拿到 mod_id（图片上传目录需要 mod_id），
+    // 上传成功后补一次 update 写入最终说明。与 GUI 新建流程一致。
+    let trans = vec![translation(&args.lang, &args.name, desc, "", "", "1.0.0")];
+    let created = match db::db_create_mod(
+        uid,
+        args.key.clone(),
+        trans,
+        Some(cat.clone()),
+        Some(args.original),
+    )
+    .await
+    {
+        Ok(res) if res.success => res,
+        Ok(res) => {
+            output::fail(json_mode, &res.message);
+            return output::EXIT_ERR;
         }
         Err(e) => {
             output::fail(json_mode, &e);
+            return output::EXIT_ERR;
+        }
+    };
+    let mod_id = match created
+        .data
+        .as_ref()
+        .and_then(|d| d.get("mod_id"))
+        .and_then(Value::as_u64)
+    {
+        Some(id) => id,
+        None => {
+            output::fail(json_mode, "创建响应缺少 mod_id");
+            return output::EXIT_ERR;
+        }
+    };
+    let base_dir = match loaded.as_ref() {
+        Some(l) => l.base_dir.clone(),
+        None => {
+            output::fail(json_mode, "内部错误：缺少说明图片基准目录");
+            return output::EXIT_ERR;
+        }
+    };
+    let resolved =
+        match instructions::resolve_images(raw_instructions, &base_dir, mod_id, &args.lang).await {
+            Ok(r) => r,
+            Err(e) => {
+                output::fail(
+                    json_mode,
+                    &format!(
+                        "模组已创建（mod_id={mod_id}），但说明图片上传失败：{e}。\
+                     记录保留、说明为空；修复后可用 mod update 重试。"
+                    ),
+                );
+                return output::EXIT_ERR;
+            }
+        };
+    let trans = vec![translation(
+        &args.lang,
+        &args.name,
+        desc,
+        &resolved.markdown,
+        "",
+        "1.0.0",
+    )];
+    let updated = db::db_update_mod(
+        mod_id,
+        uid,
+        Some(cat),
+        trans,
+        Some(args.original),
+        Some(args.key.clone()),
+        Some(false),
+    )
+    .await;
+    match updated {
+        Ok(res) if res.success => {
+            output::success(json_mode, "模组已创建", json!({ "mod_id": mod_id }));
+            output::EXIT_OK
+        }
+        Ok(res) => {
+            instructions::delete_uploaded_images(&resolved.uploaded).await;
+            output::fail(
+                json_mode,
+                &format!(
+                    "模组已创建（mod_id={mod_id}），但说明写入失败：{}；已上传的图片已回滚。",
+                    res.message
+                ),
+            );
+            output::EXIT_ERR
+        }
+        Err(e) => {
+            instructions::delete_uploaded_images(&resolved.uploaded).await;
+            output::fail(
+                json_mode,
+                &format!(
+                    "模组已创建（mod_id={mod_id}），但说明写入失败：{e}；已上传的图片已回滚。"
+                ),
+            );
             output::EXIT_ERR
         }
     }
@@ -317,7 +468,6 @@ pub async fn mod_update(args: &ModUpdateArgs, json_mode: bool) -> i32 {
     let version = args.version.as_deref().unwrap_or(&existing_version);
     let existing = existing_translation(&detail, &args.lang);
     let desc = args.desc.as_deref().unwrap_or(&existing.description);
-    let instructions = args.instructions.as_deref().unwrap_or(&existing.instructions);
     let cat = match args.category.as_deref() {
         Some(c) => match cli_support_cat(c) {
             Ok(v) => Some(v),
@@ -328,11 +478,58 @@ pub async fn mod_update(args: &ModUpdateArgs, json_mode: bool) -> i32 {
         },
         None => None,
     };
+    let loaded = match instructions::load(
+        args.instructions.as_deref(),
+        args.instructions_file.as_deref(),
+    ) {
+        Ok(l) => l,
+        Err(e) => {
+            output::fail(json_mode, &e);
+            return output::EXIT_ERR;
+        }
+    };
+    let base_dir = loaded.as_ref().map(|l| l.base_dir.clone());
+    let raw_instructions = loaded
+        .as_ref()
+        .map(|l| l.text.clone())
+        .unwrap_or_else(|| existing.instructions.clone());
+    let mut uploaded: Vec<String> = Vec::new();
+    let has_images = match base_dir.as_ref() {
+        Some(base) => match instructions::validate_local_images(&raw_instructions, base) {
+            Ok(v) => v,
+            Err(e) => {
+                output::fail(json_mode, &e);
+                return output::EXIT_ERR;
+            }
+        },
+        None => false,
+    };
+    let final_instructions = if has_images {
+        let base = match base_dir.as_ref() {
+            Some(base) => base,
+            None => {
+                output::fail(json_mode, "内部错误：缺少说明图片基准目录");
+                return output::EXIT_ERR;
+            }
+        };
+        match instructions::resolve_images(&raw_instructions, base, mod_id, &args.lang).await {
+            Ok(resolved) => {
+                uploaded = resolved.uploaded;
+                resolved.markdown
+            }
+            Err(e) => {
+                output::fail(json_mode, &e);
+                return output::EXIT_ERR;
+            }
+        }
+    } else {
+        raw_instructions
+    };
     let trans = vec![translation(
         &args.lang,
         name,
         desc,
-        instructions,
+        &final_instructions,
         &existing.changelog,
         version,
     )];
@@ -349,13 +546,16 @@ pub async fn mod_update(args: &ModUpdateArgs, json_mode: bool) -> i32 {
     {
         Ok(res) => {
             if !res.success {
+                instructions::delete_uploaded_images(&uploaded).await;
                 output::fail(json_mode, &res.message);
                 return output::EXIT_ERR;
             }
+            instructions::cleanup_removed_images(&existing.instructions, &final_instructions).await;
             output::success(json_mode, "模组已更新", json!({ "mod_id": mod_id }));
             output::EXIT_OK
         }
         Err(e) => {
+            instructions::delete_uploaded_images(&uploaded).await;
             output::fail(json_mode, &e);
             output::EXIT_ERR
         }
@@ -382,6 +582,7 @@ pub async fn mod_publish(args: &ModPublishArgs, json_mode: bool, is_short: bool)
             "category": args.category,
             "version": args.version,
             "original": args.original,
+            "instructions_file": args.instructions_file,
             "sources": args.sources,
             "files": args.files,
         });
@@ -413,6 +614,7 @@ pub async fn mod_publish(args: &ModPublishArgs, json_mode: bool, is_short: bool)
         .as_ref()
         .map(|d| existing_translation(d, &args.lang))
         .unwrap_or(ExistingTranslation {
+            name: String::new(),
             description: String::new(),
             instructions: String::new(),
             changelog: String::new(),
@@ -422,8 +624,16 @@ pub async fn mod_publish(args: &ModPublishArgs, json_mode: bool, is_short: bool)
             d.get("id").and_then(|v| v.as_u64()).unwrap_or(0),
             d.get("files")
                 .and_then(|f| f.as_array())
-                .and_then(|arr| arr.iter().find(|f| f.get("lang_code").and_then(|v| v.as_str()) == Some(args.lang.as_str())))
-                .and_then(|f| f.get("file_hash").and_then(|v| v.as_str()).map(|s| s.to_string())),
+                .and_then(|arr| {
+                    arr.iter().find(|f| {
+                        f.get("lang_code").and_then(|v| v.as_str()) == Some(args.lang.as_str())
+                    })
+                })
+                .and_then(|f| {
+                    f.get("file_hash")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                }),
         ),
         None => (0, None),
     };
@@ -510,6 +720,22 @@ async fn publish_inner(
     existing: &ExistingTranslation,
     existing_file_hash: Option<&str>,
 ) -> Result<Value, String> {
+    // 说明文本与本地图片基准目录：--instructions / --instructions-file 优先，
+    // 未传时沿用该语言现有说明（不会因为发布文件而清空正文）。
+    let loaded = instructions::load(
+        args.instructions.as_deref(),
+        args.instructions_file.as_deref(),
+    )?;
+    let base_dir = loaded.as_ref().map(|l| l.base_dir.clone());
+    let raw_instructions = loaded
+        .as_ref()
+        .map(|l| l.text.clone())
+        .unwrap_or_else(|| existing.instructions.clone());
+    let has_images = match base_dir.as_ref() {
+        Some(base) => instructions::validate_local_images(&raw_instructions, base)?,
+        None => false,
+    };
+
     // create or update 模组信息（只处理目标语言）。
     if mod_id == 0 {
         let name = args.name.clone().unwrap_or_else(|| {
@@ -519,11 +745,18 @@ async fn publish_inner(
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| modkey.to_string())
         });
+        let desc = args.desc.as_deref().unwrap_or("");
+        // 有本地图片时先建说明为空的记录，拿到 mod_id 后再上传并补写说明。
+        let create_instructions = if has_images {
+            ""
+        } else {
+            raw_instructions.as_str()
+        };
         let trans = vec![translation(
             &args.lang,
             &name,
-            args.desc.as_deref().unwrap_or(""),
-            args.instructions.as_deref().unwrap_or(""),
+            desc,
+            create_instructions,
             "",
             &args.version,
         )];
@@ -544,19 +777,78 @@ async fn publish_inner(
             .and_then(|d| d.get("mod_id"))
             .and_then(|v| v.as_u64())
             .ok_or_else(|| "创建响应缺少 mod_id".to_string())?;
+
+        if has_images {
+            let base = base_dir
+                .as_ref()
+                .ok_or_else(|| "内部错误：缺少说明图片基准目录".to_string())?;
+            let resolved =
+                instructions::resolve_images(&raw_instructions, base, mod_id, &args.lang).await?;
+            let trans = vec![translation(
+                &args.lang,
+                &name,
+                desc,
+                &resolved.markdown,
+                "",
+                &args.version,
+            )];
+            match db::db_update_mod(
+                mod_id,
+                uid,
+                Some(cat.to_string()),
+                trans,
+                args.original,
+                Some(modkey.to_string()),
+                Some(false),
+            )
+            .await
+            {
+                Ok(res) if res.success => {}
+                Ok(res) => {
+                    instructions::delete_uploaded_images(&resolved.uploaded).await;
+                    return Err(format!(
+                        "模组已创建（mod_id={mod_id}），但说明写入失败：{}；已上传的图片已回滚。",
+                        res.message
+                    ));
+                }
+                Err(e) => {
+                    instructions::delete_uploaded_images(&resolved.uploaded).await;
+                    return Err(format!(
+                        "模组已创建（mod_id={mod_id}），但说明写入失败：{e}；已上传的图片已回滚。"
+                    ));
+                }
+            }
+        }
     } else {
-        let name = args.name.clone().unwrap_or_else(|| modkey.to_string());
+        let name = args.name.clone().unwrap_or_else(|| {
+            if existing.name.is_empty() {
+                modkey.to_string()
+            } else {
+                existing.name.clone()
+            }
+        });
         let desc = args.desc.as_deref().unwrap_or(&existing.description);
-        let instructions = args.instructions.as_deref().unwrap_or(&existing.instructions);
+        let mut uploaded: Vec<String> = Vec::new();
+        let final_instructions = if has_images {
+            let base = base_dir
+                .as_ref()
+                .ok_or_else(|| "内部错误：缺少说明图片基准目录".to_string())?;
+            let resolved =
+                instructions::resolve_images(&raw_instructions, base, mod_id, &args.lang).await?;
+            uploaded = resolved.uploaded;
+            resolved.markdown
+        } else {
+            raw_instructions.clone()
+        };
         let trans = vec![translation(
             &args.lang,
             &name,
             desc,
-            instructions,
+            &final_instructions,
             &existing.changelog,
             &args.version,
         )];
-        let res = db::db_update_mod(
+        match db::db_update_mod(
             mod_id,
             uid,
             Some(cat.to_string()),
@@ -565,9 +857,20 @@ async fn publish_inner(
             Some(modkey.to_string()),
             Some(false),
         )
-        .await?;
-        if !res.success {
-            return Err(res.message);
+        .await
+        {
+            Ok(res) if res.success => {
+                instructions::cleanup_removed_images(&existing.instructions, &final_instructions)
+                    .await;
+            }
+            Ok(res) => {
+                instructions::delete_uploaded_images(&uploaded).await;
+                return Err(res.message);
+            }
+            Err(e) => {
+                instructions::delete_uploaded_images(&uploaded).await;
+                return Err(e);
+            }
         }
     }
 
@@ -601,7 +904,11 @@ async fn publish_inner(
     let public_url = upload
         .data
         .as_ref()
-        .and_then(|d| d.get("public_url").or_else(|| d.get("url")).or_else(|| d.get("src")))
+        .and_then(|d| {
+            d.get("public_url")
+                .or_else(|| d.get("url"))
+                .or_else(|| d.get("src"))
+        })
         .and_then(|v| v.as_str())
         .ok_or_else(|| "上传响应缺少 public_url".to_string())?
         .to_string();
@@ -638,7 +945,10 @@ pub async fn mod_delete(args: &DeleteArgs, json_mode: bool) -> i32 {
     if !args.yes {
         output::fail(
             json_mode,
-            &format!("这是不可逆的删除操作；确认后请加 --yes。将删除模组：{}", args.modkey),
+            &format!(
+                "这是不可逆的删除操作；确认后请加 --yes。将删除模组：{}",
+                args.modkey
+            ),
         );
         return output::EXIT_NEED_CONFIRM;
     }

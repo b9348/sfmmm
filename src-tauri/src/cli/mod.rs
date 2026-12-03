@@ -2,6 +2,7 @@
 
 pub mod args;
 pub mod commands;
+pub mod instructions;
 pub mod output;
 
 use clap::Parser;

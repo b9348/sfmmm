@@ -106,8 +106,16 @@ pub struct ModCreateArgs {
     pub name: String,
     #[arg(long)]
     pub desc: Option<String>,
+    /// 详细说明（Markdown）。指向本地图片文件的引用会先上传图床再替换为 URL
     #[arg(long)]
     pub instructions: Option<String>,
+    /// 从文件读取详细说明（Markdown）；相对图片路径按文件所在目录解析
+    #[arg(
+        long = "instructions-file",
+        value_name = "PATH",
+        conflicts_with = "instructions"
+    )]
+    pub instructions_file: Option<String>,
     /// 分类：v1 / v2 / dll / composite（组合）
     #[arg(long, default_value = "v1")]
     pub category: String,
@@ -128,8 +136,16 @@ pub struct ModUpdateArgs {
     pub name: Option<String>,
     #[arg(long)]
     pub desc: Option<String>,
+    /// 详细说明（Markdown）。指向本地图片文件的引用会先上传图床再替换为 URL
     #[arg(long)]
     pub instructions: Option<String>,
+    /// 从文件读取详细说明（Markdown）；相对图片路径按文件所在目录解析
+    #[arg(
+        long = "instructions-file",
+        value_name = "PATH",
+        conflicts_with = "instructions"
+    )]
+    pub instructions_file: Option<String>,
     #[arg(long)]
     pub version: Option<String>,
     #[arg(long)]
@@ -171,8 +187,16 @@ pub struct ModPublishArgs {
     pub name: Option<String>,
     #[arg(long)]
     pub desc: Option<String>,
+    /// 详细说明（Markdown）。指向本地图片文件的引用会先上传图床再替换为 URL
     #[arg(long)]
     pub instructions: Option<String>,
+    /// 从文件读取详细说明（Markdown）；相对图片路径按文件所在目录解析
+    #[arg(
+        long = "instructions-file",
+        value_name = "PATH",
+        conflicts_with = "instructions"
+    )]
+    pub instructions_file: Option<String>,
     #[arg(long, default_value = "1.0.0")]
     pub version: String,
     /// 确认发布（写操作）

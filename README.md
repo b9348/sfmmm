@@ -137,10 +137,13 @@ sfmmm --json auth whoami
 sfmmm --json mod check my-mod
 sfmmm --json mod detail my-mod --lang zh
 sfmmm --json mod publish my-mod --lang zh --source "E:/games/CustomMissions2/my-mod" --name "我的模组" --yes
+sfmmm --json mod publish my-mod --lang zh --file my-mod.zip --instructions-file docs/说明.md --yes
 sfmmm --json mod delete my-mod --yes       # 不可逆，确认后再加 --yes
 ```
 
 `--source` 只接受游戏目录内对应层级的文件（v1→CustomMissions，v2→CustomMissions2/\<mod_key\>，dll→BepInEx/plugins，composite→游戏根）；也可用 `--file <zip>` 传已打包好的包。
+
+`--instructions` / `--instructions-file` 是 Markdown 详细说明。其中指向本地图片文件的引用（如 `![](images/a.png)`）会先上传图床再替换成 CDN URL；`--instructions-file` 的相对图片路径以该 md 文件所在目录为基准，`--instructions` 则按当前工作目录解析。图片上传目录依赖 mod_id，所以新建带图说明时 CLI 会先创建空说明记录、上传图片后再补写说明。引用的本地图片不存在、为空或超过 20 MiB 时会在写入前直接报错。`--desc` 是纯文本简介，不支持图片。
 
 完整说明见 [sfmmm-mod-publish SKILL.md](https://github.com/b9348/sfmmm/blob/main/.claude/skills/sfmmm-mod-publish/SKILL.md)（agent 发布流程与删除红线）。发布/编辑模组页面顶部也有入口。
 
