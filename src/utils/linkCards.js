@@ -16,9 +16,21 @@ const LIST_ITEM = /^\s*(?:[-*+]|\d+\.)\s+/
 const TRAILING_PUNCT = /[.,;:!?。，、；：！？'"\]]+$/
 /** 链接本身 */
 const URL_CORE = /^(https?:\/\/[^\s<>"'\u3000-\u303f\uff00-\uffef]+)$/i
+/** 单次匹配（不带 g），用于在一行里定位第一个链接 */
+const URL_ONCE = /https?:\/\/[^\s<>"'\u3000-\u303f\uff00-\uffef]+/
 
 /** 标签最长字符数：超过就说明是句子而不是标签 */
 const MAX_LABEL_CHARS = 20
+
+/**
+ * 链接后面紧跟的网盘提取信息（「提取码：abcd」）。
+ * 这是正文而不是链接的一部分：整行仍然可以出卡片，提取码原样留在卡片后面。
+ */
+const TAIL_NOTE = /^\s*(?:提取码|提取碼|密码|密碼|访问码|訪問碼|解压密码|解壓密碼|口令|验证码|驗證碼)\s*[:：]\s*[\S]*/
+/** 允许带空格的标签结尾：网盘分享里的「XXX 链接」「XXX 转载」这类写法 */
+const LABEL_TAIL = /(?:链接|鏈接|地址|网址|網址|下载|下載|网盘|網盤|分流|转载|轉載|搬运|搬運|分享|入口|原址|资源|資源|出处|出處)$/
+/** 句子标点：标签里出现就说明前面是行文 */
+const SENTENCE_PUNCT = /[。！？；]/
 /** 引用块 / 标题：整行交给 Markdown，不能把前缀当卡片标签 */
 const STRUCTURAL_LINE = /^\s*(?:#{1,6}\s|>)/
 /** 标签里只有 Markdown 标记符号（**、~~、反引号等），说明是强调/代码而非标签 */
@@ -31,8 +43,25 @@ function cleanUrl(raw) {
 }
 
 /**
- * 解析单行：返回 { label, url, listItem } 或 null
+ * 链接前面的文字能不能当卡片标签。
+ * 不带空格的短词一律可以；带空格时必须是「XXX 链接：」这类网盘分享写法
+ * （以冒号结尾，或以链接/地址/转载等分享用语结尾），避免把整句正文变成标签。
+ */
+function isCardLabel(raw) {
+  const withColon = /[:：]\s*$/.test(raw)
+  const label = raw.replace(/[:：]\s*$/, '').trim()
+  if (!label) return true
+  if (label.length > MAX_LABEL_CHARS) return false
+  if (MARKDOWN_ONLY.test(label) || /[*_~`]/.test(label)) return false
+  if (SENTENCE_PUNCT.test(label)) return false
+  if (/\s/.test(label) && !withColon && !LABEL_TAIL.test(label)) return false
+  return true
+}
+
+/**
+ * 解析单行：返回 { label, url, tail, listItem } 或 null
  * 只认「这一行除了链接以外，最多还有一个短标签」的写法。
+ * tail 是链接后面的「提取码：abcd」，属于正文，调用方要原样渲染在卡片之后。
  */
 export function matchCardLine(line) {
   const trimmed = line.trim()
@@ -51,28 +80,28 @@ export function matchCardLine(line) {
 
   // 尖括号 autolink：<https://...> 独占一行时直接做无标签卡片
   const auto = body.match(/^<(https?:\/\/[^\s<>]+)>$/)
-  if (auto) return { label: '', url: auto[1], listItem }
+  if (auto) return { label: '', url: auto[1], tail: '', listItem }
 
-  const m = body.match(/^(.*?)\s*(https?:\/\/\S+)\s*$/)
+  const m = URL_ONCE.exec(body)
   if (!m) return null
 
-  const url = cleanUrl(m[2])
+  // 链接后面除了空白，只允许网盘提取信息；其余尾随文字说明这是行文里的链接
+  let after = body.slice(m.index + m[0].length)
+  const note = after.match(TAIL_NOTE)
+  if (note) after = after.slice(note[0].length)
+  if (after.trim()) return null
+
+  const url = cleanUrl(m[0])
   if (!URL_CORE.test(url)) return null
   // **https://...** / `https://...` 等被标记包裹的链接保留 Markdown 强调
   if (MD_TRAILING.test(url)) return null
 
-  // 标签去掉分隔冒号；中间不允许有空白，避免把整句话当标签
-  const label = m[1].replace(/[:：]\s*$/, '').trim()
-  if (label.length > MAX_LABEL_CHARS) return null
-  if (/\s/.test(label)) return null
-  if (MARKDOWN_ONLY.test(label)) return null
-  // 标签里带强调/代码/删除线符号：这是 Markdown 行文，不是纯文本短标签
-  if (/[*_~`]/.test(label)) return null
-  if (!label && listItem) {
-    // 「- https://...」也算卡片，但空标签的普通行不额外处理
-    return { label: '', url, listItem }
-  }
-  return { label, url, listItem }
+  const before = body.slice(0, m.index)
+  if (!isCardLabel(before)) return null
+
+  // 标签去掉分隔冒号
+  const label = before.replace(/[:：]\s*$/, '').trim()
+  return { label, url, tail: note ? note[0] : '', listItem }
 }
 
 export function isBareUrlLine(text) {
@@ -207,13 +236,11 @@ function matchCardPairs(line) {
     const raw = body.slice(cursor, hit.start)
     // 标签必须紧贴链接（「网盘链接1：https://…」，允许冒号后跟空格）；
     // 其余带尾随空白的是「看这两个链接 https://… https://…」这类行文，链接要保持行内
-    const head = /[:：]\s*$/.test(raw) ? raw.replace(/[:：]\s*$/, '') : raw
-    if (!head || /\s$/.test(head)) return null
-    const label = head.trim()
+    if (!raw.trim()) return null
+    if (!/[:：]\s*$/.test(raw) && /\s$/.test(raw)) return null
     // 段间文字必须是短标签而不是句子，否则说明这是夹着多个链接的行文
-    if (/\s/.test(label)) return null
-    if (label.length > MAX_LABEL_CHARS) return null
-    if (MARKDOWN_ONLY.test(label) || /[*_~`]/.test(label)) return null
+    if (!isCardLabel(raw)) return null
+    const label = raw.replace(/[:：]\s*$/, '').trim()
     items.push({ label, url: hit.url })
     cursor = hit.end
   }
@@ -230,7 +257,7 @@ function matchCardItems(line) {
   const pairs = matchCardPairs(line)
   if (pairs) return pairs
   const one = matchCardLine(line)
-  return one ? [{ label: one.label, url: one.url }] : null
+  return one ? [{ label: one.label, url: one.url, tail: one.tail }] : null
 }
 
 /**
@@ -287,7 +314,15 @@ export function splitMarkdownWithLinkCards(markdown) {
       const items = line.trim() ? matchCardItems(line) : null
       if (items) {
         flushProse()
-        bufferCards.push(...items)
+        for (const item of items) {
+          bufferCards.push({ label: item.label, url: item.url })
+          // 「提取码：abcd」是正文：卡片组先落盘，尾注回到正文缓冲，
+          // 否则会和下一组卡片挤在一起、丢掉提取码
+          if (item.tail && item.tail.trim()) {
+            flushCards()
+            bufferProse.push(item.tail.trim())
+          }
+        }
         continue
       }
       flushCards()
