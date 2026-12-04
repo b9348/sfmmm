@@ -157,8 +157,6 @@ export function ImageWithLoading({
   // 状态与 src 绑定：切换图片时无需等待 effect，渲染阶段即可回到 loading，
   // 避免旧图已加载的 loaded 状态让新图短暂无遮罩
   const [state, setState] = useState({ src, status: src ? 'loading' : 'idle' })
-  // 代理失败后只对当前 src 回退直链，避免反复在代理/直链之间来回重试。
-  const [proxyFailSrc, setProxyFailSrc] = useState(null)
   const imgRef = useRef(null)
   const status = state.src === src ? state.status : (src ? 'loading' : 'idle')
   const loading = status === 'loading'
@@ -170,8 +168,8 @@ export function ImageWithLoading({
   // 再交给本地图种代理：直链只显示封面，代理按 APP15 取真实图片。
   const directSrc = cdnUrl(src)
   const proxiedSrc = imageProxyUrl(directSrc)
-  // 代理不可用（base 未就绪/URL 未改写）时不要无意义地“回退”到同一个地址。
-  const useProxy = proxiedSrc !== directSrc && proxyFailSrc !== src
+  // 代理不可用（base 未就绪/URL 未改写）时直接使用原地址，避免重复请求同一个 URL。
+  const useProxy = proxiedSrc !== directSrc
   const displaySrc = useProxy ? proxiedSrc : directSrc
 
   const handleLoad = (e) => {
@@ -180,12 +178,8 @@ export function ImageWithLoading({
   }
 
   const handleError = (e) => {
-    if (useProxy) {
-      // 运行中代理 502/超时：保留加载态并切到原始地址再试一次，不直接显示破图。
-      setProxyFailSrc(src)
-      setState({ src, status: 'loading' })
-      return
-    }
+    // 图种直链只解码外层封面；代理失败时回退直链会把封面当成图片。
+    // 这里不再回退，交给缩略图/占位模式显示明确的加载失败。
     setState({ src, status: 'error' })
     onError?.(e)
   }

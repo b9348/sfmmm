@@ -10,6 +10,7 @@
     "test": "vitest run",
     "preview": "vite preview",
     "tauri": "node scripts/tauri.mjs",
+    "android:patch-network": "node scripts/patch-android-network-config.mjs",
     "cli": "node scripts/build-cli.mjs",
     "cli:build": "node scripts/build-cli.mjs",
     "prepare:cli": "node scripts/prepare-cli-bin.mjs",

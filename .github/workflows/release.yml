@@ -436,6 +436,12 @@ jobs:
             echo "Android project already initialized"
           fi
 
+      # Tauri release 模板默认 usesCleartextTraffic=false；图种代理走 127.0.0.1 明文，
+      # 不补 loopback network security config 的话 WebView 会直接拦掉代理请求。
+      - name: Patch Android loopback cleartext
+        shell: bash
+        run: node scripts/patch-android-network-config.mjs
+
       - name: Prepare signing keystore
         shell: bash
         env:

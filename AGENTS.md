@@ -35,11 +35,13 @@ Axum 服务端（另一个仓库）
 - vite dev server 固定端口 5173（strictPort），端口被占会直接失败。
 - dev 与安装版共用同一个 bundle identifier，因此 `pnpm tauri dev` 与已安装版本不能同时运行：后启动者会被单实例插件静默退出（vite dev server 仍在跑，别误判为 dev 启动失败）。
 - `pnpm lint` / `pnpm test` / `pnpm build`。
+- Android release 默认 `usesCleartextTraffic=false`；图片图种代理走 `http://127.0.0.1`。构建前必须执行 `node scripts/patch-android-network-config.mjs`（`android.yml` 与 `release.yml` 的 Android job 已自动执行），否则 WebView 会拦掉代理请求，所有图种图片只显示封面。
 - 桌面端不需要 MySQL 驱动；`src-tauri/Cargo.toml` 不应引入 `mysql`/`aes-gcm` 等数据库依赖。
 
 ## 发版
 
 - `.github/workflows/release.yml` 由 `main` 分支 push 触发，只构建客户端安装包。
+- Android 独立构建/发版走 `android-v*` 标签或手动 dispatch（`.github/workflows/android.yml`）；`apk` 分支已废弃，不要再从该分支出包。
 - 本地 `pnpm release` 默认写服务端 `version_config`（`admin_set_version`）。服务端配置拆库后由 `SFMMM_CLOUD_ENV` 指向 AxumVue 仓的 `server/.env`，或直接用 `SFMMM_PUBLIC_BASE_URL` / `SFMMM_ADMIN_TOKEN` / `R2_*` 环境变量；`--no-db` 可跳过。
 - 构建产物指纹见 `scripts/build-meta.mjs`：`pnpm release --skip-build` 复用本地包前会比对 HEAD 与 `.env` 哈希，不匹配直接拒绝，不要绕过。
 - 版本号需保持一致（`package.json` 恒为 0.0.0 不参与）：`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`src/version.js`、`src-tauri/tauri.android.conf.json`。

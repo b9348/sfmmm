@@ -139,15 +139,13 @@ export function Lightbox({ src, images, alt = '', onClose }) {
   const [imageLoading, setImageLoading] = useState(true)
   // 当前大图是否加载失败：失败后显示明确占位而不是破图
   const [imageError, setImageError] = useState(false)
-  // 代理失败后只对当前图回退直链一次；切图时按 activeSrc 自动恢复代理。
-  const [proxyFailSrc, setProxyFailSrc] = useState(null)
   const imgRef = useRef(null)
   const dragging = useRef(false)
   const dragStart = useRef({ x: 0, y: 0, ox: 0, oy: 0 })
 
   const directSrc = cdnUrl(activeSrc)
   const proxiedSrc = imageProxyUrl(directSrc)
-  const useProxy = proxiedSrc !== directSrc && proxyFailSrc !== activeSrc
+  const useProxy = proxiedSrc !== directSrc
   const displaySrc = useProxy ? proxiedSrc : directSrc
 
   // 灯箱打开/父级切换图片时同步当前图
@@ -322,13 +320,8 @@ export function Lightbox({ src, images, alt = '', onClose }) {
             setImageError(false)
           }}
           onError={() => {
-            if (useProxy) {
-              // 代理运行中失败（502/超时）：切原始地址再试一次，不直接显示破图。
-              setProxyFailSrc(activeSrc)
-              setImageLoading(true)
-              setImageError(false)
-              return
-            }
+            // 图种直链只解码外层封面；代理失败时回退直链会把封面当成大图。
+            // 这里不再回退，直接显示加载失败占位。
             setImageLoading(false)
             setImageError(true)
           }}

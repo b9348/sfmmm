@@ -1,11 +1,10 @@
 name: Build Android APK
 
-# 只跑在 apk 分支：桌面主线的 release.yml 不受影响。
-# - push 到 apk 分支：构建出 artifact（不发版）
-# - 打 android-v* 标签 / 手动 dispatch：构建并发布 Release
+# Android 独立构建/发版入口：android-v* 标签或手动 dispatch。
+# 主线的 release.yml 每次 main 发版也会产出 APK；不要再给 apk 分支配自动构建，
+# 那个 ref 早已停在 1.0.17（提交本身已在 main 里），只会构建出旧包。
 on:
   push:
-    branches: [apk]
     tags: ['android-v*']
   workflow_dispatch:
     inputs:
@@ -173,6 +172,12 @@ jobs:
           else
             echo "Android project already initialized"
           fi
+
+      # Tauri release 模板默认 usesCleartextTraffic=false；图种代理走 127.0.0.1 明文，
+      # 不补 loopback network security config 的话 WebView 会直接拦掉代理请求。
+      - name: Patch Android loopback cleartext
+        shell: bash
+        run: node scripts/patch-android-network-config.mjs
 
       # 签名：优先用仓库 Secrets 里的固定 keystore（同一把钥匙才能覆盖安装升级）；
       # 没配置时退回临时调试钥匙 —— 注意每次构建钥匙都不同，新 APK 需要先卸载旧版再装。

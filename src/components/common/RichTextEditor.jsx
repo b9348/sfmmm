@@ -275,11 +275,10 @@ function EditorImageNode({ node }) {
   const src = node.attrs.src || ''
   const direct = cdnUrl(src)
   const proxied = imageProxyUrl(direct)
-  const [proxyFailedSrc, setProxyFailedSrc] = useState(null)
-  const proxyFailed = proxyFailedSrc === src
 
   if (!src) return null
-  const displaySrc = proxyFailed ? direct : proxied
+  // 图种直链只解码外层封面；代理失败时不能回退直链，否则编辑器里会显示封面。
+  const displaySrc = proxied !== direct ? proxied : direct
   return (
     <NodeViewWrapper as="span" style={{ display: 'inline-block', maxWidth: '100%' }} contentEditable={false}>
       <img
@@ -288,9 +287,6 @@ function EditorImageNode({ node }) {
         alt={node.attrs.alt || ''}
         title={node.attrs.title || ''}
         draggable={false}
-        onError={() => {
-          if (!proxyFailed && proxied !== direct) setProxyFailedSrc(src)
-        }}
       />
     </NodeViewWrapper>
   )
