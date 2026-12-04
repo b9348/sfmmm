@@ -57,11 +57,25 @@ fn token_slot() -> &'static Mutex<Option<String>> {
     TOKEN.get_or_init(|| Mutex::new(None))
 }
 
+/// 客户端平台标记：Android 构建带 `X-Client-Platform: android`，
+/// 服务端据此对手机端未登录请求做更严格的拦截；桌面端不带该头。
+fn platform_headers() -> reqwest::header::HeaderMap {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if cfg!(target_os = "android") {
+        headers.insert(
+            reqwest::header::HeaderName::from_static("x-client-platform"),
+            reqwest::header::HeaderValue::from_static("android"),
+        );
+    }
+    headers
+}
+
 fn http() -> &'static reqwest::Client {
     HTTP.get_or_init(|| {
         reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(125))
+            .default_headers(platform_headers())
             .user_agent(client_user_agent())
             .build()
             .expect("创建 API HTTP 客户端失败")
@@ -75,6 +89,7 @@ fn upload_http() -> &'static reqwest::Client {
             .connect_timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             // 大文件上传不设总超时（与旧下载引擎口径一致）
+            .default_headers(platform_headers())
             .user_agent(client_user_agent())
             .build()
             .expect("创建上传 HTTP 客户端失败")
