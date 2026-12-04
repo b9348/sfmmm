@@ -289,6 +289,8 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
   // 编辑状态
   const [editingId, setEditingId] = useState(null)
   const [editText, setEditText] = useState('')
+  // 编辑保存中：Ctrl+Enter 连按（含长按重复触发）时拦住第二次提交
+  const editSavingRef = useRef(false)
 
   // 每楼的回复加载状态
   const [replyState, setReplyState] = useState({})
@@ -737,6 +739,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
   }
 
   const handleEdit = async (commentId) => {
+    if (editSavingRef.current) return
     const content = editText.trim()
     if (!content || !user) return
     const isTopComment = comments.some(c => c.id === commentId)
@@ -745,6 +748,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       alert(t('workshop.editTooLong', { max: maxLength }))
       return
     }
+    editSavingRef.current = true
     try {
       // 找到原内容，用于后续清理被删除的图片
       let oldContent = ''
@@ -821,6 +825,8 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       setEditText('')
     } catch (e) {
       alert(t('workshop.editFailed') + e.message)
+    } finally {
+      editSavingRef.current = false
     }
   }
 
@@ -1027,6 +1033,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
                   value={editText}
                   onChange={setEditText}
                   maxLength={MAX_REPLY_LENGTH}
+                  onSubmit={() => handleEdit(node.id)}
                 />
               </div>
             ) : (
@@ -1238,6 +1245,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
                             value={editText}
                             onChange={setEditText}
                             maxLength={MAX_COMMENT_LENGTH}
+                            onSubmit={() => handleEdit(c.id)}
                           />
                         </div>
                       ) : (

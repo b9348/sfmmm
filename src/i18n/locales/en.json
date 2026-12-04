@@ -662,7 +662,7 @@
     "detailedDesc": "Detailed Description",
     "detailHint": "Markdown / rich text supported. Drag the bottom-right corner to resize; the height is saved automatically.",
     "commentEditorHint": "Ctrl+Enter to submit · Drag the bottom-right corner to resize; the height is saved automatically.",
-    "editorResizeHint": "Drag the bottom-right corner to resize; the height is saved automatically.",
+    "editorResizeHint": "Ctrl+Enter to save · Drag the bottom-right corner to resize; the height is saved automatically.",
     "uploadingLang": "Uploading {{lang}} version file...",
     "uploadSpeed": "Upload speed {{speed}}",
     "uploadCancelled": "Upload cancelled",

@@ -662,7 +662,7 @@
     "detailedDesc": "詳細説明",
     "detailHint": "Markdown / リッチテキストに対応。右下隅をドラッグして高さを変更でき、高さは自動保存されます。",
     "commentEditorHint": "Ctrl+Enter で送信 · 右下隅をドラッグして高さを変更でき、高さは自動保存されます",
-    "editorResizeHint": "右下隅をドラッグして高さを変更でき、高さは自動保存されます",
+    "editorResizeHint": "Ctrl+Enter で保存 · 右下隅をドラッグして高さを変更でき、高さは自動保存されます",
     "uploadingLang": "{{lang}} バージョンのファイルをアップロード中...",
     "uploadSpeed": "アップロード速度 {{speed}}",
     "uploadCancelled": "アップロードをキャンセルしました",

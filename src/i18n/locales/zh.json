@@ -662,7 +662,7 @@
     "detailedDesc": "详细说明",
     "detailHint": "支持 Markdown / 富文本；拖动输入框右下角可调整高度，高度会自动保存",
     "commentEditorHint": "Ctrl+Enter 提交 · 拖动右下角可调整高度，高度会自动保存",
-    "editorResizeHint": "拖动右下角可调整高度，高度会自动保存",
+    "editorResizeHint": "Ctrl+Enter 保存 · 拖动右下角可调整高度，高度会自动保存",
     "uploadingLang": "正在上传 {{lang}} 版本文件...",
     "uploadSpeed": "上传速度 {{speed}}",
     "uploadCancelled": "已取消上传",
