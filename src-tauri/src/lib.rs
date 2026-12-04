@@ -192,6 +192,7 @@ pub fn run() {
             db::gh::db_gh_latest_release,
             db::hash::db_preflight_mod,
             db::hash::db_hash_file,
+            db::db_get_mod_file_hashes,
             db::db_set_mod_file_hashes,
             db::installer::db_prepare_update,
             db::installer::db_get_update_status,

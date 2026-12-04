@@ -115,6 +115,14 @@ function WorkshopInfoBlock({ name, modKey, workshopDetail, cloudInfo }) {
 // leading 放文件自身徽章（扩展名、禁用），afterBadge 放组员数，trailing 放更新徽章。
 function WorkshopBadges({ workshopDetail, cloudInfo, show = true, leading = null, afterBadge = null, trailing = null }) {
   const { t } = useTranslation()
+  // 优先用 useInstalledMods 校准后的结果（内容一致的重打包不算冲突）；
+  // 旧数据/其它入口没有该字段时回退到整包哈希比对，并忽略「有更新」的情况。
+  const sourceMismatch = cloudInfo?.sourceMismatch ?? (
+    !!workshopDetail?.fileHash &&
+    !!cloudInfo?.latestFileHash &&
+    workshopDetail.fileHash !== cloudInfo.latestFileHash &&
+    !cloudInfo?.hasUpdate
+  )
   return (
     <>
       {leading}
@@ -125,7 +133,7 @@ function WorkshopBadges({ workshopDetail, cloudInfo, show = true, leading = null
       {show && cloudInfo?.ratingCount > 0 && (
         <RatingStarsDisplay value={cloudInfo.ratingAvg} count={cloudInfo.ratingCount} size="small" compact />
       )}
-      {show && workshopDetail?.fileHash && cloudInfo?.latestFileHash && workshopDetail.fileHash !== cloudInfo.latestFileHash && (
+      {show && sourceMismatch && (
         <Badge appearance="filled" color="danger" size="small">{t('mods.sourceMismatch')}</Badge>
       )}
       {trailing}

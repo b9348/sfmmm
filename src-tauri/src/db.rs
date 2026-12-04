@@ -523,6 +523,10 @@ rpc_command!(db_check_updates { installed: Vec<serde_json::Value> });
 rpc_command!(db_get_version {});
 
 // 云端逐文件指纹
+rpc_command!(db_get_mod_file_hashes {
+    mod_key: String,
+    lang_code: String,
+});
 rpc_command!(db_set_mod_file_hashes {
     mod_key: String,
     lang_code: String,
