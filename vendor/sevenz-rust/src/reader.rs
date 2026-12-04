@@ -11,6 +11,7 @@ use crate::{archive::*, decoders::add_decoder, error::Error, folder::*, password
 pub(crate) const CRC32: Crc<u32> = Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
 const MAX_MEM_LIMIT_KB: usize = usize::MAX / 1024;
 
+#[allow(dead_code)] // 上游遗留的标记 trait，暂无泛型约束使用，保留以便跟随上游同步
 pub(crate) trait SeedRead: Read + Seek {}
 
 pub struct BoundedReader<R: Read> {
