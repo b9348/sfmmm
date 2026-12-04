@@ -84,7 +84,12 @@ function MissionCardShell({ fullPath, inGroup, selected, onSelect, onNavigate, c
       onClick={(e) => { onSelect?.(fullPath, e) }}
       onDoubleClick={onNavigate ? (e) => { if (!e.ctrlKey && !e.shiftKey) onNavigate(fullPath) } : undefined}
       style={{
-        border: selected ? `2px solid ${tokens.colorBrandStroke1}` : undefined,
+        // 选中描边用 outline，不要改成 2px border：border 会实打实撑大元素
+        // （auto 高度卡片多出上下 2px、网格行高随之变化），点选瞬间整块列表会抖一下。
+        // outline 不占布局，-2px 内缩后正好压住样式里的 1px 中性边框，
+        // 视觉仍是 2px 品牌色描边（与创意工坊 ModCard 的选中手法一致）。
+        outline: selected ? `2px solid ${tokens.colorBrandStroke1}` : undefined,
+        outlineOffset: '-2px',
         boxShadow: selected ? `0 0 0 2px ${tokens.colorBrandBackground2}, ${tokens.shadow4}` : undefined,
       }}
     >
