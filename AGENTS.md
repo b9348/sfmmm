@@ -35,6 +35,7 @@ Axum 服务端（另一个仓库）
 - vite dev server 固定端口 5173（strictPort），端口被占会直接失败。
 - dev 与安装版共用同一个 bundle identifier，因此 `pnpm tauri dev` 与已安装版本不能同时运行：后启动者会被单实例插件静默退出（vite dev server 仍在跑，别误判为 dev 启动失败）。
 - `pnpm lint` / `pnpm test` / `pnpm build`。
+- 二进制命名：GUI 主程序是 `app.exe`（Cargo 包名 `app`）；同目录的 `sfmmm.exe` 是命令行工具（`src-tauri/src/bin/sfmmm.rs`，externalBin `binaries/sfmmm`）。CLI 是控制台程序，无参数运行只打印 usage 后 exit 2，别当成「程序闪退」。
 - Android release 默认 `usesCleartextTraffic=false`；图片图种代理走 `http://127.0.0.1`。构建前必须执行 `node scripts/patch-android-network-config.mjs`（`android.yml` 与 `release.yml` 的 Android job 已自动执行），否则 WebView 会拦掉代理请求，所有图种图片只显示封面。
 - 桌面端不需要 MySQL 驱动；`src-tauri/Cargo.toml` 不应引入 `mysql`/`aes-gcm` 等数据库依赖。
 
@@ -51,5 +52,6 @@ Axum 服务端（另一个仓库）
 
 - i18n：`src/i18n/locales/{zh,en,ja}.json` 三份都要加 key。
 - 窗口无边框（`decorations: false`），标题栏是自定义组件 `src/components/TitleBar.jsx`。
+- 日志插件注册在 builder 链第二位（`tauri_plugin_single_instance` 之后），不要挪回 setup——挪回去会丢掉迁移/窗口创建阶段的日志。panic 钩子见 `lib.rs::install_panic_hook`，写 `sfmmm.log` 与 `logs/crash.log`。
 - 本地 SQLite `config.db` 走 tauri-plugin-sql，migration 定义在 `src-tauri/src/lib.rs`；前端统一经 `src/services/dbHelper.js` 读写。
 - 解压不可信归档：zip 条目走 `safe_zip_path` 校验后再落盘；7z 必须走 `extract_safely`，不要直接调用 `sevenz_rust::decompress_file`，禁止 `zip::ZipStreamReader::extract` / `ZipArchive::extract` / `shallow_copy_file`（CVE-2026-115905 及 symlink/SUID 系列公告；`zip` 固定在 2.x）。

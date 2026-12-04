@@ -13,11 +13,55 @@ mod webview_check;
 mod window;
 mod xport;
 
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+
 use tauri::Manager;
 use tauri_plugin_sql::Builder;
 
+/// 应用日志目录：setup 阶段解析一次，panic 钩子在日志插件尚未就绪时用它兜底落盘。
+static LOG_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// 安装 panic 钩子：release 是 Windows GUI 子系统，没有控制台，默认钩子往 stderr
+/// 打印的 panic 信息会被直接丢弃（unwind 退出码 101，WER 也不会记录）。
+/// 这里把 panic 同时写进两处：
+///   1. `log::error!` → 日志插件已就绪时进入 `sfmmm.log`（含线程名、位置、backtrace）；
+///   2. 直接 append `logs/crash.log` → 兜住「插件初始化前就 panic、日志还没就绪」的情况。
+fn install_panic_hook() {
+    // panic 发生在日志实现内部时再次写日志可能自锁，用一个标记挡住重入。
+    static WRITING: AtomicBool = AtomicBool::new(false);
+    std::panic::set_hook(Box::new(|info| {
+        let thread = std::thread::current();
+        let name = thread.name().unwrap_or("<unnamed>");
+        let text = format!(
+            "[panic] thread={name} {info}\n{}",
+            std::backtrace::Backtrace::force_capture()
+        );
+        eprintln!("{text}");
+        if WRITING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        log::error!("{text}");
+        let dir = LOG_DIR.get().cloned().unwrap_or_else(std::env::temp_dir);
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("crash.log"))
+        {
+            let _ = writeln!(file, "{text}");
+            let _ = file.flush();
+        }
+        WRITING.store(false, Ordering::SeqCst);
+    }));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    install_panic_hook();
+
     // 离线开发模式（pnpm tauri dev:of 注入 SFMMM_OFFLINE=1）：只读本地缓存，不连云数据库
     if db::offline_dev() {
         println!("[offline] 离线开发模式：SFMMM_OFFLINE=1，不连接云数据库，仅使用本地缓存");
@@ -63,6 +107,19 @@ pub fn run() {
             log::warn!("[single-instance] set_focus 失败: {e}");
         }
     }));
+
+    // 日志插件必须尽早注册：它之后的所有插件、迁移、窗口创建、命令调用的日志都靠它落盘。
+    // 之前注册在 setup 里，sql 迁移与窗口创建阶段的日志全部丢失，panic 更无迹可查。
+    // 落盘位置：%LOCALAPPDATA%\com.sfmmm.app\logs\（由 tauri-plugin-log 按 identifier 决定）。
+    // Info 级别只收业务日志；依赖库的 Detail 级噪声（tauri/wry 逐帧输出）不采。
+    // 单文件限 2MB 且只保留最近 1 个滚动文件，避免长期运行堆积占满磁盘。
+    let builder = builder.plugin(
+        tauri_plugin_log::Builder::default()
+            .level(log::LevelFilter::Info)
+            .max_file_size(2 * 1024 * 1024)
+            .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepOne)
+            .build(),
+    );
 
     builder
         .plugin(tauri_plugin_dialog::init())
@@ -274,6 +331,11 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            // panic 钩子用的兜底目录：与日志插件同路径，插件没就绪时也能落盘
+            if let Ok(dir) = app.path().app_log_dir() {
+                let _ = LOG_DIR.set(dir);
+            }
+
             // 云 API 客户端：恢复上次登录令牌（只存在应用配置目录，前端不可见）
             match app.path().app_config_dir() {
                 Ok(dir) => api::init(dir),
@@ -345,16 +407,7 @@ pub fn run() {
             // 日志必须 release 也落盘：后端会在上抛错误前把原始详情（含数据库地址、
             // 表名等基础设施信息）写进 log::error!，返回给前端的只是脱敏摘要。
             // 若只在 debug 构建注册，线上出问题时将没有任何排查依据。
-            // 落盘位置：%APPDATA%\com.sfmmm.app\logs\（由 tauri-plugin-log 按 identifier 决定）。
-            // Info 级别只收业务日志；依赖库的 Detail 级噪声（tauri/wry 逐帧输出）不采。
-            // 单文件限 2MB 且只保留最近 1 个滚动文件，避免长期运行堆积占满磁盘。
-            app.handle().plugin(
-                tauri_plugin_log::Builder::default()
-                    .level(log::LevelFilter::Info)
-                    .max_file_size(2 * 1024 * 1024)
-                    .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepOne)
-                    .build(),
-            )?;
+            // 注册位置已提前到 builder 链（single-instance 之后），这里不再重复注册。
             Ok(())
         })
         .on_window_event(|_window, _event| {
