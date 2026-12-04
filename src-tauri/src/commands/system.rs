@@ -21,6 +21,8 @@ pub fn open_folder(path: String, selected_items: Option<Vec<String>>) -> Result<
     //   否则 junction 目录（如 v1 的 CustomMissions）会被 std::fs::is_dir() 误判为假，导致
     //   “打开游戏根目录 + 高亮该目录”的错位。SHParseDisplayName 会跟随符号链接/目录交接点解析。
     // 前端无需自行判定目录/文件，“打开哪个目录”由 input_path + items 是否为空唯一决定。
+    // 移动端没有 open_folder 的桌面实现，open_path 只在 Windows/macOS/Linux 分支使用。
+    #[allow(unused_variables)]
     let open_path = if items.is_empty() {
         if input_path.is_dir() {
             input_path.clone()

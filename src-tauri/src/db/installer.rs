@@ -539,6 +539,7 @@ pub async fn db_cancel_update(
 // 无感知——便携版、换 Windows 用户、清过注册表、旧版 perMachine 安装的用户都会
 // 这样被搬到 C 盘，且安装器随即把 C 盘路径写回注册表，此后每次更新都固化在 C 盘。
 // 因此更新前若读不到，就用当前 exe 所在目录补上。
+#[cfg(windows)]
 const NSIS_INSTALL_DIR_KEY: &str = r"Software\sfmmm\sfmmm";
 
 /// 注册表里记录的安装目录（原始字符串；读不到返回 None）
