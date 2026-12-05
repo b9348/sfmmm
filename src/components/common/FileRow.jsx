@@ -1,5 +1,6 @@
 import { Text, Badge, makeStyles, tokens } from '@fluentui/react-components'
 import { LANG_LABELS } from '../../i18n/languages'
+import { CategoryBadge } from './CategoryBadge'
 
 function formatFileSize(bytes) {
   return bytes >= 1024 * 1024
@@ -33,7 +34,7 @@ const useStyles = makeStyles({
   },
 })
 
-export function FileRow({ langCode, name, version, fileSize, footer, children }) {
+export function FileRow({ langCode, category, name, version, fileSize, footer, children }) {
   const styles = useStyles()
 
   return (
@@ -42,6 +43,8 @@ export function FileRow({ langCode, name, version, fileSize, footer, children })
         <Badge appearance="outline" size="small" style={{ whiteSpace: 'nowrap' }}>
           {LANG_LABELS[langCode] || langCode}
         </Badge>
+        {/* 模组类型（v1 / v2 / dll / composite）：紧贴语言标签，详情页可用版本行用 */}
+        {category && <CategoryBadge category={category} style={{ whiteSpace: 'nowrap' }} />}
         {name && <Text size="small" truncate style={{ flex: 1 }}>{name}</Text>}
         <Text size="small">v{version}</Text>
         <Text size="small" className={styles.meta}>{formatFileSize(fileSize)}</Text>

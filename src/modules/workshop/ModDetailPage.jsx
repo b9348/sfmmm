@@ -12,9 +12,13 @@ import {
   ArrowLeft24Regular,
   Edit24Regular, Add24Regular, Delete24Regular,
   Heart24Regular, Heart24Filled,
+  Copy24Regular, Save24Regular,
 } from '@fluentui/react-icons'
 import { installMod, uninstallMod, downloadModArchive, checkModOverwrite } from '../../services/installMod'
 import { sendToMdm, copyText } from '../../services/mdmApi'
+import { save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { writeTextFile } from '@tauri-apps/plugin-fs'
+import { downloadDir, join } from '@tauri-apps/api/path'
 import { useDownloadCenter } from '../../contexts/useDownloadCenter'
 import { RichTextContent, MarkdownContent } from '../../components/common/RichTextEditor'
 import { Lightbox } from '../../components/common/Lightbox'
@@ -44,6 +48,7 @@ import { useV2PrereqNotice } from '../../contexts/useV2PrereqNotice'
 import { useOverwriteConfirm } from '../../contexts/useOverwriteConfirm'
 import { useGameVersionGuard } from '../../components/common/useGameVersionGuard'
 import { normalizeManifestFiles, openDirHighlightItems } from './modDetail/modFileUtils'
+import { buildInstructionsMarkdown, safeMarkdownFileName } from '../../utils/instructionsMarkdown'
 
 const useStyles = makeStyles({
   root: {
@@ -184,6 +189,20 @@ const useStyles = makeStyles({
     fontSize: tokens.fontSizeBase300,
     fontWeight: tokens.fontWeightSemibold,
     display: 'block',
+  },
+  // 「详细说明」标题行：右侧放复制/导出按钮，按钮始终位于各语言正文之上
+  sectionTitleRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
+    flexWrap: 'wrap',
+  },
+  descActions: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '4px',
+    flexWrap: 'wrap',
   },
   langCard: {
     border: `1px solid ${tokens.colorNeutralStroke2}`,
@@ -717,6 +736,8 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   // 不直接开下是语义要求：MDM 接管后进度不在软件内，用户需要先知道这一点。
   const [archiveChoice, setArchiveChoice] = useState(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
+  // 「保存为 Markdown」：文件选择对话框打开期间禁用按钮，避免连点重复保存
+  const [exportingMarkdown, setExportingMarkdown] = useState(false)
   // MDM 不可用时回填的地址（已按当前 CDN 线路改写），方便用户手动粘贴
   const [mdmFallbackUrl, setMdmFallbackUrl] = useState('')
 
@@ -905,11 +926,89 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
     }
   }, [])
 
-  const sortedSelectedLangs = [...selectedLangs].sort((a, b) => {
+  const sortedSelectedLangs = useMemo(() => [...selectedLangs].sort((a, b) => {
     if (a === userLang) return -1
     if (b === userLang) return 1
     return 0
-  })
+  }), [selectedLangs, userLang])
+
+  // 当前实际展示的详细说明：勾选了语言就取这些语言，否则用 mod 级正文兜底。
+  // 复制/保存操作的对象与屏幕上看到的内容严格一致，不额外导出未勾选的语言。
+  const instructionEntries = useMemo(() => {
+    const fromLangs = sortedSelectedLangs
+      .map(langCode => {
+        const trans = mod.translations?.[langCode]
+        if (!trans?.instructions) return null
+        return {
+          langCode,
+          label: LANG_LABELS[langCode] || langCode,
+          format: trans.instructions_format || 'markdown',
+          instructions: trans.instructions,
+        }
+      })
+      .filter(Boolean)
+    if (fromLangs.length > 0) return fromLangs
+    if (!mod.instructions) return []
+    return [{
+      langCode: '',
+      label: '',
+      format: mod.instructions_format || 'markdown',
+      instructions: mod.instructions,
+    }]
+  }, [mod, sortedSelectedLangs])
+
+  const instructionsMarkdown = useMemo(
+    () => buildInstructionsMarkdown(instructionEntries),
+    [instructionEntries],
+  )
+
+  const handleCopyInstructions = async () => {
+    if (!instructionsMarkdown) return
+    const copied = await copyText(instructionsMarkdown)
+    showBottomToast({
+      title: copied ? t('workshop.markdownCopied') : t('workshop.markdownCopyFailed'),
+      intent: copied ? 'success' : 'error',
+      timeout: 3000,
+    })
+  }
+
+  // 另存为 .md：内容已统一成 Markdown（富文本先转换），默认落到下载目录，
+  // 文件名取 mod_key（去掉 Windows 非法字符），单语言时带上语言后缀。
+  const handleSaveInstructions = async () => {
+    if (!instructionsMarkdown || exportingMarkdown) return
+    setExportingMarkdown(true)
+    try {
+      const langCode = instructionEntries.length === 1 ? instructionEntries[0].langCode : ''
+      const fileName = safeMarkdownFileName(mod.mod_key, langCode)
+      let defaultPath = fileName
+      try {
+        defaultPath = await join(await downloadDir(), fileName)
+      } catch {
+        // 取不到下载目录时退回纯文件名，保存对话框里用户仍可自行选择位置
+      }
+      const path = await saveDialog({
+        defaultPath,
+        filters: [{ name: t('workshop.markdownFilterName'), extensions: ['md'] }],
+      })
+      if (!path) return
+      await writeTextFile(path, instructionsMarkdown)
+      showBottomToast({
+        title: t('workshop.markdownSaved'),
+        body: path,
+        intent: 'success',
+        timeout: 6000,
+      })
+    } catch (e) {
+      showBottomToast({
+        title: t('workshop.markdownSaveFailed'),
+        body: e?.message || String(e),
+        intent: 'error',
+        timeout: 6000,
+      })
+    } finally {
+      setExportingMarkdown(false)
+    }
+  }
 
   return (
     <div className={styles.root}>
@@ -1033,7 +1132,33 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         )}
         {(sortedSelectedLangs.length > 0 || mod.instructions) && (
           <div className={styles.section}>
-            <Text className={styles.sectionTitle}>{t('workshop.detailedDesc')}</Text>
+            <div className={styles.sectionTitleRow}>
+              <Text className={styles.sectionTitle}>{t('workshop.detailedDesc')}</Text>
+              {instructionsMarkdown && (
+                <div className={styles.descActions}>
+                  <Button
+                    size="small"
+                    appearance="subtle"
+                    icon={<Copy24Regular />}
+                    onClick={handleCopyInstructions}
+                  >
+                    {t('workshop.markdownCopy')}
+                  </Button>
+                  {/* 手机端（APK）没有可用的文件保存对话框，只保留复制 */}
+                  {!isMobile && (
+                    <Button
+                      size="small"
+                      appearance="subtle"
+                      icon={<Save24Regular />}
+                      disabled={exportingMarkdown}
+                      onClick={handleSaveInstructions}
+                    >
+                      {exportingMarkdown ? t('workshop.processing') : t('workshop.markdownSave')}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
             {sortedSelectedLangs.length > 0 ? sortedSelectedLangs.map(langCode => {
               const trans = mod.translations?.[langCode]
               if (!trans?.instructions) return null

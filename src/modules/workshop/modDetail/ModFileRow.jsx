@@ -103,6 +103,7 @@ export function ModFileRow({
   return (
     <FileRow
       langCode={file.lang_code}
+      category={category}
       name={file.file_name}
       version={file.version}
       fileSize={file.file_size}
