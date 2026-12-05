@@ -1,7 +1,7 @@
 import { exists, remove } from '@tauri-apps/plugin-fs'
 import { invoke } from '@tauri-apps/api/core'
 import { getGamePath, getDb } from './dbHelper'
-import { blockInvalidPath, isSafeRelativePath } from './pathCheck'
+import { blockInvalidPath, isSafeModKey, isSafeRelativePath } from './pathCheck'
 
 /**
  * 订阅下载（改造为后端执行）：创建后台任务并立即返回 taskId。
@@ -114,6 +114,22 @@ export async function downloadModArchive({ modKey, langCode, version, fileUrl, f
 }
 
 /**
+ * 卸载时不允许清理的游戏 / 程序自有顶层目录（相对游戏根，按小写比较）。
+ *
+ * composite 的安装根是游戏根，卸载只按 manifest 回收空目录：mod 独占的一级
+ * 目录（例如 "oo/" 这种整个包只往一个顶层文件夹里放内容）必须能被回收，
+ * 否则退订后会在游戏根留下空文件夹；上面这些目录即使被清空也不能删。
+ */
+const PROTECTED_TOP_LEVEL_DIRS = new Set([
+  'bepinex',
+  'custommissions',
+  'custommissions2',
+  'secretflashermanaka_data',
+  'sfmmmdownloads',
+  'dotnet',
+])
+
+/**
  * 解析安装记录 manifest，并过滤掉非法路径（盘符/含冒号/`..`），同时把前导 `/`
  * 与反斜杠规范化，返回可直接拼接的相对路径。卸载会按这些条目拼本地路径并删除，
  * 历史 manifest 若带非法写法必须跳过，否则可能删到游戏目录之外；跳过的具体路径
@@ -139,6 +155,20 @@ function safeManifestList(manifest) {
   return out
 }
 
+/**
+ * 合并多份安装清单（同 mod 的不同语言 / 历史版本），按规范化后的路径去重。
+ * 退订删的是整个 mod，因此每个落盘过的路径都要清一遍，不能只看最后一次安装。
+ */
+function mergeManifestLists(manifests) {
+  const out = new Set()
+  for (const manifest of manifests) {
+    for (const p of safeManifestList(manifest)) {
+      out.add(p)
+    }
+  }
+  return [...out]
+}
+
 export async function uninstallMod({ modKey }) {
   const gamePath = await getGamePath()
   if (!gamePath) {
@@ -152,12 +182,23 @@ export async function uninstallMod({ modKey }) {
   }
 
   const { category, manifest } = rows[0]
+  // 同一 mod 的多语言是各自独立安装的（installed_workshop_mod_files 按
+  // mod_key+lang_code 存 manifest），而 mod 级行只保留最后一次安装的语言。
+  // 退订删的是整个 mod，必须按所有语言清单的并集清理，否则其它语言独有的
+  // 文件会留在游戏目录里。
+  const langRows = await db.select(
+    'SELECT manifest FROM installed_workshop_mod_files WHERE mod_key = $1',
+    [modKey]
+  )
+  const fileList = mergeManifestLists([manifest, ...langRows.map((r) => r.manifest)])
   const base = gamePath.replace(/\/+$/, '')
   const pluginsDir = `${base}\\BepInEx\\plugins`
+  // mod_key 由发布端自由填写（服务端只限长度），下面所有按 key 拼路径的递归删除
+  // 共用这一道校验：`.` / `..` / 空这类写法会让删除落到别的目录。
+  const modKeySafe = isSafeModKey(modKey)
 
   if (category === 'dll') {
     // DLL: 按 manifest 逐个删除散落在 plugins 目录的文件
-    const fileList = safeManifestList(manifest)
     const dirsToCheck = new Set()
     for (const filePath of fileList) {
       const fullPath = `${pluginsDir}\\${filePath}`
@@ -189,7 +230,6 @@ export async function uninstallMod({ modKey }) {
     // v1: 按 manifest 中的相对路径逐个删除文件，并清理空目录。
     // 安装记录含目录条目（末尾 /），只收集父目录无法清掉多级空目录链，
     // 这里对每个条目收集「自身 + 所有祖先目录」（不越过 CustomMissions 根）。
-    const fileList = safeManifestList(manifest)
     const dirsToCheck = new Set()
     for (const filePath of fileList) {
       const isDir = filePath.endsWith('/')
@@ -217,21 +257,28 @@ export async function uninstallMod({ modKey }) {
         // 目录非空则忽略
       }
     }
-    // 兼容旧逻辑：尝试删除以 modKey 命名的旧目录
-    try {
-      const oldDir = `${base}\\CustomMissions\\${modKey}`
-      if (await exists(oldDir)) {
-        await remove(oldDir, { recursive: true })
+    // 兼容旧逻辑：尝试删除以 modKey 命名的旧目录。
+    // mod_key 由发布端自由填写（服务端只限长度），`.` / `..` / 空这类值会让
+    // 下面的递归删除退化成整个 CustomMissions（甚至更上层），拼路径前先拦截。
+    if (modKeySafe) {
+      try {
+        const oldDir = `${base}\\CustomMissions\\${modKey}`
+        if (await exists(oldDir)) {
+          await remove(oldDir, { recursive: true })
+        }
+      } catch (e) {
+        console.warn(`[uninstallMod] 删除旧目录失败: ${base}\\CustomMissions\\${modKey}`, e)
       }
-    } catch (e) {
-      console.warn(`[uninstallMod] 删除旧目录失败: ${base}\\CustomMissions\\${modKey}`, e)
+    } else {
+      console.warn(`[uninstallMod] mod_key 不合法，跳过旧目录清理: ${modKey}`)
     }
   } else if (category === 'composite') {
     // composite：manifest 内是相对游戏根目录的全路径
-    // （例如 "BepInEx/plugins/CosplayShop/xxx.dll"），逐个删除并清理空目录
-    // 安装记录含目录条目（末尾 /）；与 v1 一样收集每个条目的祖先目录链，
-    // 清理空目录直到游戏根下（不会越过游戏根）。
-    const fileList = safeManifestList(manifest)
+    // （例如 "BepInEx/plugins/CosplayShop/xxx.dll"），逐个删除并清理空目录。
+    // 安装记录含目录条目（末尾 /）；这里对每个条目收集「目录条目自身」或
+    // 「文件条目的父目录」，一路收到游戏根下的一级目录——mod 独占的一级目录
+    // 也必须回收（如 "oo/"），否则整个包都装在某个顶层文件夹里的 mod 退订后
+    // 会留下空文件夹。BepInEx 这类公共目录由 PROTECTED_TOP_LEVEL_DIRS 兜住。
     const dirsToCheck = new Set()
     for (const filePath of fileList) {
       const isDir = filePath.endsWith('/')
@@ -242,15 +289,22 @@ export async function uninstallMod({ modKey }) {
           await remove(fullPath)
         }
         const parts = normalizedPath.split('\\').filter(Boolean)
-        // 至少保留一级顶层目录（如 BepInEx），不把游戏根下的公共目录删掉
-        for (let i = parts.length; i > 1; i -= 1) {
-          dirsToCheck.add(`${base}\\${parts.slice(0, i).join('\\')}`)
+        // 目录条目从自身开始收集；文件条目从父目录开始收集（不含文件自身）
+        const start = isDir ? parts.length : parts.length - 1
+        for (let i = start; i >= 1; i -= 1) {
+          const rel = parts.slice(0, i).join('\\')
+          // 一级目录再筛一遍公共目录；二级及以下按原逻辑照常清理
+          if (i === 1 && PROTECTED_TOP_LEVEL_DIRS.has(rel.toLowerCase())) continue
+          dirsToCheck.add(`${base}\\${rel}`)
         }
       } catch (e) {
         console.warn(`[uninstallMod] 删除文件失败: ${fullPath}`, e)
       }
     }
-    const sortedDirs = [...dirsToCheck].sort((a, b) => b.length - a.length)
+    // 按层级从深到浅清理：remove 不带 recursive，目录非空会失败并保留
+    const sortedDirs = [...dirsToCheck].sort(
+      (a, b) => b.split('\\').length - a.split('\\').length
+    )
     for (const dir of sortedDirs) {
       try {
         if (await exists(dir)) {
@@ -260,24 +314,35 @@ export async function uninstallMod({ modKey }) {
         // 目录非空则忽略
       }
     }
-    // 兼容旧版（修复前多套一层 modKey 的残留）
-    try {
-      const oldDir = `${pluginsDir}\\${modKey}`
-      if (await exists(oldDir)) {
-        await remove(oldDir, { recursive: true })
+    // 兼容旧版（修复前多套一层 modKey 的残留）。同 v1：mod_key 不可信，
+    // 不合法时跳过这条递归删除，避免把 plugins 目录整体删掉。
+    if (modKeySafe) {
+      try {
+        const oldDir = `${pluginsDir}\\${modKey}`
+        if (await exists(oldDir)) {
+          await remove(oldDir, { recursive: true })
+        }
+      } catch (e) {
+        console.warn(`[uninstallMod] 删除旧目录失败: ${pluginsDir}\\${modKey}`, e)
       }
-    } catch (e) {
-      console.warn(`[uninstallMod] 删除旧目录失败: ${pluginsDir}\\${modKey}`, e)
+    } else {
+      console.warn(`[uninstallMod] mod_key 不合法，跳过旧目录清理: ${modKey}`)
     }
   } else {
-    // v2: 删除整个 modKey 目录
-    const targetDir = `${base}\\CustomMissions2\\${modKey}`
-    try {
-      if (await exists(targetDir)) {
-        await remove(targetDir, { recursive: true })
+    // v2: 删除整个 modKey 目录。
+    // mod_key 不可信（发布端只限长度）：为空或 `.` 时这里的路径会指向
+    // CustomMissions2 根目录，递归删除会把所有 mod 一起删掉，必须先拦截。
+    if (modKeySafe) {
+      const targetDir = `${base}\\CustomMissions2\\${modKey}`
+      try {
+        if (await exists(targetDir)) {
+          await remove(targetDir, { recursive: true })
+        }
+      } catch (e) {
+        console.warn(`[uninstallMod] 删除目录失败: ${targetDir}`, e)
       }
-    } catch (e) {
-      console.warn(`[uninstallMod] 删除目录失败: ${targetDir}`, e)
+    } else {
+      console.warn(`[uninstallMod] mod_key 不合法，跳过 mod 目录清理: ${modKey}`)
     }
   }
 

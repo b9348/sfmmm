@@ -825,6 +825,31 @@ fn update_task_status(
 }
 
 // ── zip slip 防护 ───────────────────────────────────────────
+/// mod_key 会被当文件夹名拼进本地路径：v2 的安装目录 `CustomMissions2\<mod_key>`，
+/// 以及卸载时兼容旧目录的 `CustomMissions\<mod_key>` / `BepInEx\plugins\<mod_key>`
+/// （这两处是递归删除）。mod_key 由发布端自由填写，服务端目前只校验长度 ≤64，
+/// 因此客户端在拼路径前必须自己挡住「落到安装根或穿过安装根」的写法：
+/// - 整串只有分隔符（`/`、`//`）或全空白：v2 目标会退化成 CustomMissions2 根，
+///   退订的递归删除会连其它 mod 一起删；
+/// - 任一分段是纯空格 / 纯点（`.`、`..`、`...`、`.. `）：Win32 解析成当前或
+///   上级目录，`..` 能穿出安装根。
+/// 连续分隔符、首尾分隔符只会少拼出一层空目录，落点仍在安装根内，不算危险；
+/// 中文、空格、括号、冒号等普通字符放行——线上已有大量含这些字符的 mod_key。
+pub(crate) fn mod_key_is_traversal(mod_key: &str) -> bool {
+    let segs: Vec<&str> = mod_key.split(['/', '\\']).collect();
+    // 没有任何实义分段：空串、全空白、只有分隔符
+    if segs.iter().all(|seg| seg.is_empty()) {
+        return true;
+    }
+    segs.iter().any(|seg| {
+        !seg.is_empty()
+            && seg
+                .trim()
+                .trim_end_matches(|c| c == ' ' || c == '.')
+                .is_empty()
+    })
+}
+
 /// 校验 zip 条目 / manifest 路径，返回规范化（`/` 分隔、无前导分隔符）的相对路径。
 /// 拒绝任何会让 `Path::join` 丢弃目标目录、或落到目标目录外的写法：
 /// - Windows 盘符（`C:/`、`C:\`）及其它含冒号的名字（ADS / 非法文件名）
@@ -1239,6 +1264,12 @@ async fn run_subscribe_task(
     }
 
     // 1) 读游戏目录
+    // 任务行可能来自旧数据 / 进程重启恢复，入口校验之外再兜一层：
+    // mod_key 参与 target_dir 拼接，穿越写法会直接写坏游戏目录以外的位置。
+    if mod_key_is_traversal(&mod_key) {
+        fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "init", "模组标识不合法（疑似路径穿越），已中止安装").await;
+        return;
+    }
     let game_path = match read_game_path(&app_handle) {
         Ok(p) => p,
         Err(e) => {
@@ -1481,6 +1512,12 @@ pub async fn db_subscribe_mod(
     force: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     let force = force.unwrap_or(false);
+    // mod_key 会直接拼进安装路径（v2 的 CustomMissions2\<mod_key>）和卸载时的
+    // 递归删除路径。发布端只限长度，这里必须挡住空串 / `.` / `..` 一类写法，
+    // 否则恶意 mod_key 能让解压写到游戏目录之外、或让退订删到别的目录。
+    if mod_key_is_traversal(&mod_key) {
+        return Err(format!("模组标识不合法（疑似路径穿越），已阻止安装: {mod_key}"));
+    }
     // 0) 进程重启后残留的运行态行（本进程没有句柄接管）先重置为 failed：
     //    否则下方去重查询会命中残留的 downloading 行并返回 deduplicated，
     //    既不 spawn 任务也无进度事件，前端"等待中"永久卡死
@@ -1856,4 +1893,39 @@ fn task_identity(app_handle: &tauri::AppHandle, task_id: i64) -> (String, String
         },
     )
     .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mod_key_is_traversal, safe_zip_path};
+
+    #[test]
+    fn rejects_traversal_mod_keys() {
+        for key in [
+            "", "   ", ".", "..", "...", " .. ", "a/../b", "a\\..\\b", "..\\x", "x/./y", "/", "//",
+            " / ",
+        ] {
+            assert!(mod_key_is_traversal(key), "应拒绝: {key:?}");
+        }
+        // 线上真实 mod_key 形态：中文、空格、括号、冒号、点号都要放行；
+        // 首尾/连续分隔符只少拼一层空目录，落点仍在安装根内，也不能误杀
+        for key in [
+            "Sereca_Acupuncture",
+            "Freer  1.1.4.4",
+            "真香菜淫水姬 / Manaka: Lewd Juice Hime",
+            "ModCosplays（服装装多了加载很慢，可选择放入）",
+            "v1.2.3",
+            "Foo/",
+            "Foo//Bar",
+            "/Foo",
+        ] {
+            assert!(!mod_key_is_traversal(key), "应放行: {key:?}");
+        }
+    }
+
+    #[test]
+    fn zip_path_still_guards_traversal() {
+        assert!(safe_zip_path("../x").is_err());
+        assert!(safe_zip_path("oo/x").is_ok());
+    }
 }

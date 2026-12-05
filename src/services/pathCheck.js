@@ -60,3 +60,25 @@ export function isSafeRelativePath(path) {
   if (norm.split('/').some(seg => seg.replace(/[ .]+$/, '') === '..')) return false
   return true
 }
+
+/**
+ * 判断 mod_key 能否安全地当文件夹名拼进本地路径。
+ *
+ * mod_key 用于 v2 的安装目录 `CustomMissions2/<mod_key>`，卸载时还会拼
+ * `CustomMissions/<mod_key>`、`plugins/<mod_key>`（兼容旧目录，递归删除）。
+ * 它由发布端自由填写（服务端目前只校验长度），所以客户端在拼路径前必须
+ * 自己挡住「路径落到安装根或穿过安装根」的写法：
+ * - 整串只有分隔符（`/`、`//`）或全空白：v2 目标会退化成 CustomMissions2
+ *   根目录，退订的递归删除会把其它 mod 一起删掉；
+ * - 任一分段是纯空格 / 纯点（`.`、`..`、`...`、`.. `）：Win32 会把它当当前
+ *   或上级目录解析，`..` 能穿出安装根。
+ * 连续分隔符、首尾分隔符只会少拼出一层空目录，落点仍在安装根内，不算危险；
+ * 中文、空格、括号等普通字符放行——线上大量 mod_key 含这些字符。
+ */
+export function isSafeModKey(modKey) {
+  if (typeof modKey !== 'string') return false
+  const segs = modKey.split(/[\\/]/)
+  // 没有任何实义分段：空串、全空白、只有分隔符
+  if (segs.every((seg) => seg === '')) return false
+  return !segs.some((seg) => seg !== '' && seg.trim().replace(/[ .]+$/, '') === '')
+}
