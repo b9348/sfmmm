@@ -675,6 +675,9 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         const confirmed = overwriteConfirm ? await overwriteConfirm.confirmOverwrite(overwriteCheck) : true
         if (!confirmed) return
       }
+      // 预检弹窗已展示并获准的覆盖路径：后端落盘前二次扫描时不再重复询问，
+      // 只对预检没涵盖的冲突（缺云端清单 / 嵌套 zip / 下载期间变化）再弹一次
+      const approvedOverwrite = (overwriteCheck?.conflicts || []).map((c) => c.path)
       // installMod 立即返回 taskId，下载/解压/写库全在 Rust 后台异步执行，
       // 不再阻塞本组件生命周期——离开本页也照常完成。
       // 进度由全局下载中心从 subscription-progress 事件同步，本页只是消费者，
@@ -694,6 +697,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         // 去重只看磁盘文件是否存在，发现不了"文件被删错/被改坏但同名文件还在"的情况，
         // 仅凭它会让重装按钮在文件完好时变成空操作。
         force: !!installedByLang[file.lang_code],
+        approvedOverwrite,
       })
       // 命中后端去重（deduplicated=true）：旧任务已 done 且后端确认文件在，
       // 不会再有 subscription-progress 事件。直接重查安装态刷新（打开目录按钮等就位）。

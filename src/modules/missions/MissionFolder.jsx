@@ -277,6 +277,8 @@ export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
         const confirmed = overwriteConfirm ? await overwriteConfirm.confirmOverwrite(overwriteCheck) : true
         if (!confirmed) return
       }
+      // 预检已展示并获准的覆盖路径：落盘前二次扫描不再重复询问这些文件
+      const approvedOverwrite = (overwriteCheck?.conflicts || []).map((c) => c.path)
       await installMod({
         modKey,
         category,
@@ -291,6 +293,7 @@ export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
         // 用户主动点"更新"，要求覆盖现有安装：跳过后端去重（去重只看文件是否存在，
         // 无法发现内容被改坏），否则云端文件已变但本地同名文件还在时会被拦成空操作
         force: true,
+        approvedOverwrite,
       })
       // 安装已入队：嵌套提示立即复位，避免页面上长期残留
       setNestedZipHint(false)

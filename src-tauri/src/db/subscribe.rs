@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use std::io::{Read, Seek};
 use tauri::Emitter;
 use tauri::Manager;
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use zip::ZipArchive;
 
@@ -31,6 +32,17 @@ static TASK_HANDLES: Lazy<Arc<Mutex<HashMap<i64, JoinHandle<()>>>>> =
 
 fn tasks() -> &'static Mutex<HashMap<i64, JoinHandle<()>>> {
     &TASK_HANDLES
+}
+
+// ── 安装落盘前的覆盖确认（后台任务 ↔ 前端弹窗）────────────
+// 下载前预检基于云端 manifest，可能因为缺清单 / 嵌套 zip / 预检后磁盘变化
+// 而漏报覆盖。解压开始前会按真实文件列表再扫一次，凡是用户没批准过的覆盖
+// 都通过该通道暂停任务、弹窗确认；前端回 db_confirm_install_overwrite 唤醒。
+static OVERWRITE_CONFIRMS: Lazy<Mutex<HashMap<i64, oneshot::Sender<bool>>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+fn overwrite_confirms() -> &'static Mutex<HashMap<i64, oneshot::Sender<bool>>> {
+    &OVERWRITE_CONFIRMS
 }
 
 /// 该任务在本进程内是否真的有后台任务在跑（有句柄 = 活着）
@@ -468,6 +480,108 @@ fn build_owner_index(conn: &Connection, base: &str) -> HashMap<String, Vec<(Stri
         index_manifest(&mut index, &names, base, mk, category, man);
     }
     index
+}
+
+/// 预检弹窗里用户已批准覆盖的路径 → `path_key` 集合。
+/// 前端传的是相对游戏根的展示路径（反斜杠），也兼容直接传绝对路径。
+fn approved_path_keys(base: &str, approved: &[String]) -> HashSet<String> {
+    approved
+        .iter()
+        .map(|p| {
+            let path = Path::new(p);
+            let full = if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                Path::new(base).join(p.replace('/', "\\"))
+            };
+            path_key(&full)
+        })
+        .collect()
+}
+
+/// 旧数据形态：有安装记录，但没有逐语言清单且 mod 级 manifest 为空。
+/// 这种记录无法逐条判断文件归属，与下载前预检保持同一口径——同路径的
+/// 「无归属」文件按本 mod 自身旧安装处理，否则每次重装都会逼用户确认一遍。
+fn mod_is_legacy_without_manifest(conn: &Connection, mod_key: &str) -> bool {
+    let installed_manifest: Option<String> = conn
+        .query_row(
+            "SELECT manifest FROM installed_workshop_mods WHERE mod_key = ?",
+            rusqlite::params![mod_key],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .ok()
+        .flatten();
+    let Some(manifest) = installed_manifest else {
+        return false;
+    };
+    let has_lang_rows: i64 = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM installed_workshop_mod_files WHERE mod_key = ?)",
+            rusqlite::params![mod_key],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    has_lang_rows == 0 && manifest.trim().is_empty()
+}
+
+/// 安装落盘前的覆盖扫描：按「解压真实会写出的文件」重新比对磁盘与归属索引。
+/// 只在目标文件已存在、且不属于本 mod 自身旧安装、且不在用户已批准集合里时
+/// 报冲突（其它 mod / 非 mod 文件），避免把下载前预检已经批准过的覆盖再问一遍。
+fn scan_deploy_conflicts(
+    conn: &Connection,
+    base: &str,
+    mod_key: &str,
+    targets: &[PathBuf],
+    approved: &HashSet<String>,
+) -> Vec<OverwriteConflict> {
+    // 没有任何目标文件已存在：全新安装，不必查归属索引
+    if !targets.iter().any(|p| p.is_file()) {
+        return Vec::new();
+    }
+    let index = build_owner_index(conn, base);
+    let legacy_no_manifest = mod_is_legacy_without_manifest(conn, mod_key);
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut conflicts: Vec<OverwriteConflict> = Vec::new();
+    for full in targets {
+        if !full.is_file() {
+            continue;
+        }
+        let key = path_key(full);
+        if approved.contains(&key) || !seen.insert(key.clone()) {
+            continue;
+        }
+        let owners = index.get(&key);
+        let other = owners.and_then(|o| {
+            o.iter()
+                .find(|(k, _)| !k.eq_ignore_ascii_case(mod_key))
+        });
+        match other {
+            Some((k, n)) => conflicts.push(OverwriteConflict {
+                path: display_rel_path(base, full),
+                owner: k.clone(),
+                owner_name: n.clone(),
+                kind: "other_mod".to_string(),
+            }),
+            // 旧数据无清单：与预检一致，按本 mod 自身旧安装处理
+            None if owners.is_none() && legacy_no_manifest => {}
+            // 无归属：游戏本体文件 / 其它工具放的文件 / 记录缺失，同样要问
+            None if owners.is_none() => conflicts.push(OverwriteConflict {
+                path: display_rel_path(base, full),
+                owner: String::new(),
+                owner_name: String::new(),
+                kind: "user_file".to_string(),
+            }),
+            // 只有本 mod 自己：重装/更新，直接覆盖
+            _ => {}
+        }
+    }
+    conflicts.sort_by(|a, b| {
+        conflict_kind_rank(&a.kind)
+            .cmp(&conflict_kind_rank(&b.kind))
+            .then_with(|| a.owner_name.cmp(&b.owner_name))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    conflicts
 }
 
 /// 读取本次更新对应语言的旧安装 manifest。
@@ -1001,6 +1115,71 @@ fn extract_zip_recursive(
     })
 }
 
+/// 预演解压：只枚举最终会落盘的文件路径，不写任何东西。
+///
+/// 路径规则与 `extract_zip_recursive` 严格保持一致（dll 平铺 basename、嵌套 zip
+/// 递归展开、内层解析失败按普通文件写出、目录条目同样过安全校验），供安装落盘前
+/// 的覆盖扫描使用——云端 manifest 缺失或含嵌套 zip 时，只有这里能拿到真实目标。
+fn collect_zip_targets(
+    bytes: &[u8],
+    category: &str,
+    target_dir: &str,
+    plugins_dir: &str,
+) -> Result<Vec<PathBuf>, String> {
+    let cursor = std::io::Cursor::new(bytes);
+    let mut archive = ZipArchive::new(cursor).map_err(|e| format!("读取 zip 失败: {e}"))?;
+    let target = PathBuf::from(target_dir);
+    let mut out: Vec<PathBuf> = Vec::new();
+
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("读取 zip entry 失败: {e}"))?;
+        let raw_name = entry.name().to_string();
+
+        if entry.is_dir() {
+            // 与解压端一致：dll 类跳过目录条目，其余类别先校验路径
+            if category != "dll" {
+                safe_zip_path(raw_name.trim_end_matches('/'))?;
+            }
+            continue;
+        }
+
+        if raw_name.to_lowercase().ends_with(".zip") {
+            let mut buf: Vec<u8> =
+                Vec::with_capacity(entry.size().min(16 * 1024 * 1024) as usize);
+            entry
+                .read_to_end(&mut buf)
+                .map_err(|e| format!("读取 zip 内文件失败: {e}"))?;
+            match collect_zip_targets(&buf, category, target_dir, plugins_dir) {
+                Ok(inner) => {
+                    out.extend(inner);
+                    continue;
+                }
+                Err(e) => {
+                    log::warn!("[subscribe] 嵌套 zip 解析失败，按普通文件处理: {raw_name} -> {e}");
+                }
+            }
+        }
+
+        let target_path = if category == "dll" {
+            let safe = safe_zip_path(&raw_name)?;
+            let file_name = safe
+                .rsplit('/')
+                .next()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&safe)
+                .to_string();
+            PathBuf::from(plugins_dir).join(file_name)
+        } else {
+            let safe = safe_zip_path(&raw_name)?;
+            target.join(safe.replace('/', std::path::MAIN_SEPARATOR_STR))
+        };
+        out.push(target_path);
+    }
+    Ok(out)
+}
+
 // ── 逐文件 SHA-256（basename + 路径双键，回填云端）──────
 
 /// 把嵌套 zip 条目落盘为临时文件再打开。ZipArchive 需要 `Read + Seek`，
@@ -1208,6 +1387,62 @@ impl SubscriptionProgress {
 }
 
 // ── 主任务体（spawn 执行）──────────────────────────────────
+
+/// 覆盖确认等待上限：用户长时间不响应按「取消安装」处理，避免后台任务永久挂起。
+const OVERWRITE_CONFIRM_TIMEOUT_SECS: u64 = 300;
+
+/// 暂停安装任务，弹窗询问是否允许覆盖扫描到的文件。
+/// 返回 Ok(true)=用户同意继续；Ok(false)=用户拒绝；Err=超时/取消/通道故障。
+async fn wait_overwrite_confirm(
+    app_handle: &tauri::AppHandle,
+    task_id: i64,
+    mod_key: &str,
+    display_name: &str,
+    conflicts: &[OverwriteConflict],
+    cancel: &Arc<std::sync::atomic::AtomicBool>,
+) -> Result<bool, String> {
+    use std::sync::atomic::Ordering;
+
+    let (tx, mut rx) = oneshot::channel::<bool>();
+    overwrite_confirms()
+        .lock()
+        .map_err(|e| format!("覆盖确认通道不可用: {e}"))?
+        .insert(task_id, tx);
+
+    let payload = serde_json::json!({
+        "taskId": task_id,
+        "modKey": mod_key,
+        "displayName": display_name,
+        "conflictCount": conflicts.len(),
+        "conflicts": serde_json::to_value(conflicts).unwrap_or_else(|_| serde_json::json!([])),
+    });
+    if let Err(e) = app_handle.emit("install-overwrite-confirm", payload) {
+        let _ = overwrite_confirms().lock().map(|mut m| m.remove(&task_id));
+        return Err(format!("发送覆盖确认失败: {e}"));
+    }
+
+    let deadline = tokio::time::Instant::now()
+        + std::time::Duration::from_secs(OVERWRITE_CONFIRM_TIMEOUT_SECS);
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = overwrite_confirms().lock().map(|mut m| m.remove(&task_id));
+            return Err("用户取消".into());
+        }
+        match tokio::time::timeout(std::time::Duration::from_secs(1), &mut rx).await {
+            Ok(Ok(v)) => return Ok(v),
+            Ok(Err(_)) => {
+                let _ = overwrite_confirms().lock().map(|mut m| m.remove(&task_id));
+                return Err("覆盖确认通道已关闭".into());
+            }
+            Err(_) if tokio::time::Instant::now() >= deadline => {
+                let _ = overwrite_confirms().lock().map(|mut m| m.remove(&task_id));
+                return Err("等待覆盖确认超时，安装已取消".into());
+            }
+            Err(_) => {}
+        }
+    }
+}
+
 async fn run_subscribe_task(
     app_handle: tauri::AppHandle,
     task_id: i64,
@@ -1219,6 +1454,7 @@ async fn run_subscribe_task(
     file_url: String,
     file_hash: String,
     retry_of: Option<i64>,
+    approved_overwrite: Vec<String>,
     cancel: Arc<std::sync::atomic::AtomicBool>,
 ) {
     use std::sync::atomic::Ordering;
@@ -1395,6 +1631,65 @@ async fn run_subscribe_task(
         Ok(b) => b,
         Err(e) => { fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &format!("读取临时文件失败: {e}")).await; let _ = fs::remove_file(&temp_path); let _ = fs::remove_file(&plain_path); return; }
     };
+
+    // 4.1) 落盘前覆盖扫描：用真实解压清单（含嵌套 zip 展开）重新比对本地归属。
+    // 预检无法覆盖的情况（云端缺 manifest、嵌套 zip、预检后磁盘状态变化）在这里
+    // 兜住：凡是用户没批准过的覆盖都暂停任务、弹窗确认，不再静默覆盖。
+    let deploy_targets = match collect_zip_targets(&bytes, &category, &target_dir, &plugins_dir) {
+        Ok(t) => t,
+        Err(e) => {
+            fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &e).await;
+            let _ = fs::remove_file(&temp_path);
+            let _ = fs::remove_file(&plain_path);
+            return;
+        }
+    };
+    let scan_app = app_handle.clone();
+    let scan_base = base.clone();
+    let scan_key = mod_key.clone();
+    let approved_keys = approved_path_keys(&base, &approved_overwrite);
+    let deploy_conflicts = match tokio::task::spawn_blocking(move || -> Result<Vec<OverwriteConflict>, String> {
+        let conn = open_sqlite(&scan_app)?;
+        Ok(scan_deploy_conflicts(&conn, &scan_base, &scan_key, &deploy_targets, &approved_keys))
+    })
+    .await
+    {
+        Ok(Ok(c)) => c,
+        Ok(Err(e)) => {
+            fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &format!("覆盖扫描失败: {e}")).await;
+            let _ = fs::remove_file(&temp_path);
+            let _ = fs::remove_file(&plain_path);
+            return;
+        }
+        Err(e) => {
+            fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &format!("覆盖扫描任务失败: {e}")).await;
+            let _ = fs::remove_file(&temp_path);
+            let _ = fs::remove_file(&plain_path);
+            return;
+        }
+    };
+    if !deploy_conflicts.is_empty() {
+        match wait_overwrite_confirm(&app_handle, task_id, &mod_key, &display_name, &deploy_conflicts, &cancel).await {
+            Ok(true) => {}
+            Ok(false) => {
+                let _ = fs::remove_file(&temp_path);
+                let _ = fs::remove_file(&plain_path);
+                cancelled_exit(&app_handle, task_id, &mod_key, &lang_code, &display_name).await;
+                return;
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&temp_path);
+                let _ = fs::remove_file(&plain_path);
+                if is_cancelled() {
+                    cancelled_exit(&app_handle, task_id, &mod_key, &lang_code, &display_name).await;
+                } else {
+                    fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &e).await;
+                }
+                return;
+            }
+        }
+    }
+
     let outcome = match extract_zip_recursive(&bytes, &target_dir, &category, &base, &plugins_dir) {
         Ok(o) => o,
         Err(e) => { fail(&app_handle, task_id, &mod_key, &lang_code, &display_name, "extracting", &e).await; let _ = fs::remove_file(&temp_path); let _ = fs::remove_file(&plain_path); return; }
@@ -1510,8 +1805,14 @@ pub async fn db_subscribe_mod(
     // 用于兜底"文件被误删/被改坏但 manifest 探测察觉不到"的场景——
     // 去重只看文件是否存在，无法发现内容损坏，故必须由用户显式表达意图。
     force: Option<bool>,
+    // 下载前预检弹窗里用户已批准覆盖的相对路径（JSON 数组）。落盘前会再扫一次
+    // 真实覆盖集合，只有这里没包含的冲突才会二次弹窗；缺省表示预检没拿到明细。
+    approved_overwrite: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let force = force.unwrap_or(false);
+    let approved_overwrite: Vec<String> = approved_overwrite
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .unwrap_or_default();
     // mod_key 会直接拼进安装路径（v2 的 CustomMissions2\<mod_key>）和卸载时的
     // 递归删除路径。发布端只限长度，这里必须挡住空串 / `.` / `..` 一类写法，
     // 否则恶意 mod_key 能让解压写到游戏目录之外、或让退订删到别的目录。
@@ -1713,6 +2014,7 @@ pub async fn db_subscribe_mod(
             file_url,
             file_hash,
             retry_of,
+            approved_overwrite,
             cancel,
         )
         .await;
@@ -1819,6 +2121,26 @@ pub async fn db_list_subscription_tasks(
     Ok(rows)
 }
 
+/// 前端覆盖确认弹窗的答复：唤醒暂停中的安装任务。
+/// 没有等待中的任务（用户答复太晚 / 任务已被取消）时返回错误，前端忽略即可。
+#[tauri::command(rename_all = "snake_case")]
+pub async fn db_confirm_install_overwrite(
+    task_id: i64,
+    approved: bool,
+) -> Result<(), String> {
+    let sender = overwrite_confirms()
+        .lock()
+        .map_err(|e| e.to_string())?
+        .remove(&task_id);
+    match sender {
+        Some(tx) => {
+            let _ = tx.send(approved);
+            Ok(())
+        }
+        None => Err("没有等待覆盖确认的安装任务（可能已结束）".into()),
+    }
+}
+
 /// 取消进行中的任务（abort + 取消标志）：置位标志让下载循环/各阶段检查点尽快
 /// 停止并清理半成品临时文件，同时 abort 句柄兜底（解压等无检查点的同步段），
 /// 写 cancelled 状态并广播。
@@ -1834,6 +2156,8 @@ pub async fn db_cancel_subscription(
             flag.store(true, Ordering::Relaxed);
         }
     }
+    // 任务若正暂停等待覆盖确认，丢掉等待通道——abort 后不会再有人唤醒它
+    let _ = overwrite_confirms().lock().map(|mut m| m.remove(&task_id));
     // abort 顶层 future 兜底（覆盖解压等无取消检查点的同步段）
     let aborted = {
         if let Ok(mut m) = tasks().lock() {
@@ -1897,7 +2221,29 @@ fn task_identity(app_handle: &tauri::AppHandle, task_id: i64) -> (String, String
 
 #[cfg(test)]
 mod tests {
-    use super::{mod_key_is_traversal, safe_zip_path};
+    use super::{
+        approved_path_keys, collect_zip_targets, mod_key_is_traversal, path_key,
+        safe_zip_path, scan_deploy_conflicts,
+    };
+    use std::collections::HashSet;
+    use std::path::{Path, PathBuf};
+
+    fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut cursor);
+            let options =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            for (name, data) in entries {
+                writer.start_file(*name, options).unwrap();
+                writer.write_all(data).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        cursor.into_inner()
+    }
 
     #[test]
     fn rejects_traversal_mod_keys() {
@@ -1927,5 +2273,147 @@ mod tests {
     fn zip_path_still_guards_traversal() {
         assert!(safe_zip_path("../x").is_err());
         assert!(safe_zip_path("oo/x").is_ok());
+    }
+
+    #[test]
+    fn collect_targets_matches_extract_path_rules() {
+        let base = "C:\\game";
+        let plugins = "C:\\game\\BepInEx\\plugins";
+
+        // dll：平铺 basename，目录条目跳过
+        let dll_zip = make_zip(&[("sub/a.dll", b"x"), ("sub/b.ini", b"y")]);
+        let targets = collect_zip_targets(&dll_zip, "dll", plugins, plugins).unwrap();
+        let names: Vec<String> = targets
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names, ["a.dll", "b.ini"]);
+
+        // composite：嵌套 zip 递归展开，外层 zip 本身不落盘
+        let inner = make_zip(&[("deep/c.dll", b"z")]);
+        let outer = make_zip(&[("inner.zip", inner.as_slice())]);
+        let targets = collect_zip_targets(&outer, "composite", base, plugins).unwrap();
+        let expected = PathBuf::from("C:\\game\\deep\\c.dll");
+        assert_eq!(targets, vec![expected]);
+
+        // 非法条目：与解压端一致，直接拒绝
+        let evil = make_zip(&[("../evil.dll", b"x")]);
+        assert!(collect_zip_targets(&evil, "composite", base, plugins).is_err());
+    }
+
+    #[test]
+    fn approved_paths_match_relative_and_absolute_forms() {
+        let base = "C:\\game";
+        let keys = approved_path_keys(
+            base,
+            &[
+                "BepInEx\\plugins\\x.dll".to_string(),
+                "C:\\game\\CustomMissions\\y.json".to_string(),
+            ],
+        );
+        assert!(keys.contains(&path_key(Path::new("C:\\game\\BepInEx\\plugins\\x.dll"))));
+        assert!(keys.contains(&path_key(Path::new("C:\\game\\CustomMissions\\y.json"))));
+    }
+
+    #[test]
+    fn scan_flags_foreign_owners_and_honors_approvals() {
+        use rusqlite::Connection;
+
+        let base_dir = std::env::temp_dir().join(format!(
+            "sfmmm_scan_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let plugins = base_dir.join("BepInEx").join("plugins");
+        std::fs::create_dir_all(&plugins).unwrap();
+        let owned = plugins.join("x.dll");
+        let unknown = plugins.join("y.dll");
+        std::fs::write(&owned, b"x").unwrap();
+        std::fs::write(&unknown, b"y").unwrap();
+        let base = base_dir.to_string_lossy().to_string();
+
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE installed_workshop_mods (mod_key TEXT, category TEXT, manifest TEXT);
+             CREATE TABLE installed_workshop_mod_files (mod_key TEXT, manifest TEXT);
+             CREATE TABLE subscription_tasks (id INTEGER, mod_key TEXT, display_name TEXT);",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO installed_workshop_mods VALUES (?1, ?2, ?3)",
+            rusqlite::params!["ModB", "dll", "[\"x.dll\"]"],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO installed_workshop_mod_files VALUES (?1, ?2)",
+            rusqlite::params!["ModB", "[\"x.dll\"]"],
+        )
+        .unwrap();
+
+        let empty = HashSet::new();
+        // x.dll 归属 ModB：对 ModA 来说必须提示
+        let conflicts = scan_deploy_conflicts(
+            &conn,
+            &base,
+            "ModA",
+            std::slice::from_ref(&owned),
+            &empty,
+        );
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].kind, "other_mod");
+        assert_eq!(conflicts[0].owner, "ModB");
+
+        // 用户已在预检里批准该路径：不再重复提示
+        let approved: HashSet<String> = [path_key(&owned)].into_iter().collect();
+        assert!(scan_deploy_conflicts(
+            &conn,
+            &base,
+            "ModA",
+            std::slice::from_ref(&owned),
+            &approved
+        )
+        .is_empty());
+
+        // 归属本 mod 自身：重装/更新，直接覆盖
+        assert!(scan_deploy_conflicts(
+            &conn,
+            &base,
+            "ModB",
+            std::slice::from_ref(&owned),
+            &empty
+        )
+        .is_empty());
+
+        // 磁盘存在但无归属记录：按非 mod 文件提示
+        let conflicts = scan_deploy_conflicts(
+            &conn,
+            &base,
+            "ModA",
+            std::slice::from_ref(&unknown),
+            &empty,
+        );
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].kind, "user_file");
+
+        // 旧数据形态（有安装记录、无逐语言清单、mod 级 manifest 为空）：
+        // 与预检一致，无归属文件按本 mod 自身旧安装处理，不再弹确认
+        conn.execute(
+            "INSERT INTO installed_workshop_mods VALUES (?1, ?2, ?3)",
+            rusqlite::params!["ModA", "dll", ""],
+        )
+        .unwrap();
+        assert!(scan_deploy_conflicts(
+            &conn,
+            &base,
+            "ModA",
+            std::slice::from_ref(&unknown),
+            &empty
+        )
+        .is_empty());
+
+        let _ = std::fs::remove_dir_all(&base_dir);
     }
 }

@@ -17,12 +17,14 @@ import { blockInvalidPath, isSafeModKey, isSafeRelativePath } from './pathCheck'
  * @param {boolean} [params.force] - 用户手动点"重新安装"：跳过后端去重强制重下重装。
  *   用于兜底"文件被误删/被改坏但磁盘探测察觉不到"的场景——后端只校验文件是否存在，
  *   发现不了内容损坏，故需用户显式表达意图。
+ * @param {string[]} [params.approvedOverwrite] - 预检弹窗里已批准覆盖的路径（相对游戏根）。
+ *   后端落盘前会按真实解压清单再扫一次，已批准的不重复询问；缺省表示预检没拿到明细。
  * @returns {Promise<{ taskId: number, manifest: string|null, deduplicated: boolean }|null>}
  *   deduplicated=true 表示后端命中去重、未新建任务（不会再有 subscription-progress
  *   事件），调用方必须据此避免写"等待中"占位，否则按钮会永久禁用。
  *   返回 null 表示游戏路径含中文等非 ASCII 字符、已弹窗提示且未发起任何任务。
  */
-export async function installMod({ modKey, category, fileUrl, version, fileHash, langCode, manifest, displayName, description, translations, force }) {
+export async function installMod({ modKey, category, fileUrl, version, fileHash, langCode, manifest, displayName, description, translations, force, approvedOverwrite }) {
   // BepInEx 无法在中文路径下注入：安装前先拦下并弹 Windows 警告框，直接结束。
   // 所有安装入口（工坊详情页、模组更新）都走本函数，故在此统一检测。
   if (await blockInvalidPath(await getGamePath())) return null
@@ -39,6 +41,9 @@ export async function installMod({ modKey, category, fileUrl, version, fileHash,
     description: description || '',
     translations: translations ? JSON.stringify(translations) : '',
     force: !!force,
+    // 预检弹窗里用户已批准覆盖的路径：后端落盘前二次扫描时，这些不再重复询问，
+    // 只有预检没涵盖的冲突（缺云端清单 / 嵌套 zip / 预检后磁盘变化）才二次弹窗。
+    approved_overwrite: approvedOverwrite?.length ? JSON.stringify(approvedOverwrite) : null,
   })
   // deduplicated 必须透传：后端命中去重时不会 spawn 任务，也就不会广播任何
   // subscription-progress 事件；调用方若不知情就会写下一个永不被兑现的"等待中"占位。

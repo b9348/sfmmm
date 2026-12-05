@@ -260,6 +260,7 @@ pub fn run() {
             db::subscribe::db_subscribe_mod,
             db::subscribe::db_list_subscription_tasks,
             db::subscribe::db_cancel_subscription,
+            db::subscribe::db_confirm_install_overwrite,
             db::subscribe::db_install_files_present,
             db::subscribe::db_check_mod_overwrite,
             db::archive::db_download_mod_archive,

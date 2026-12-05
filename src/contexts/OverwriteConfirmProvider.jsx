@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import {
   Button,
   Dialog,
@@ -72,16 +74,21 @@ export function OverwriteConfirmProvider({ children }) {
   const { t } = useTranslation()
   const [check, setCheck] = useState(null)
   const resolverRef = useRef(null)
+  // 与 check 同步的引用：安装时的二次确认需要等页面上正在显示的预检弹窗先关掉，
+  // 否则 confirmOverwrite 会把它的 Promise 以「取消」结束，误中止那次安装
+  const checkRef = useRef(null)
 
   const confirmOverwrite = useCallback((result) => new Promise((resolve) => {
     // 并发请求（如快速连点）时先让上一次以「取消」结束，避免 Promise 永不 resolve
     resolverRef.current?.(false)
     resolverRef.current = resolve
+    checkRef.current = result
     setCheck(result)
   }), [])
 
   const settle = useCallback((ok) => {
     setCheck(null)
+    checkRef.current = null
     const resolve = resolverRef.current
     resolverRef.current = null
     resolve?.(ok)
@@ -91,7 +98,71 @@ export function OverwriteConfirmProvider({ children }) {
   useEffect(() => () => {
     resolverRef.current?.(false)
     resolverRef.current = null
+    checkRef.current = null
   }, [])
+
+  // 安装落盘前的二次覆盖确认：下载完成后，后端按真实解压清单重新扫描磁盘，
+  // 预检没批准过的覆盖（缺云端清单 / 嵌套 zip / 预检后文件变化）会暂停任务
+  // 并发这个事件；这里复用同一个弹窗，用户答复后唤醒后端任务。
+  useEffect(() => {
+    let disposed = false
+    let unlisten = null
+    // 同时有多个安装任务等待确认时，逐个弹窗处理；直接复用 confirmOverwrite
+    // 会把前一个 Promise 以「取消」结束，导致其中一个安装被误取消。
+    const queue = []
+    let busy = false
+    const drain = async () => {
+      if (busy) return
+      busy = true
+      while (queue.length > 0) {
+        // 页面上已有预检弹窗时先等它关闭，避免 confirmOverwrite 把它顶成「取消」
+        while (checkRef.current && !disposed) {
+          await new Promise((resolve) => setTimeout(resolve, 200))
+        }
+        if (disposed) break
+        const payload = queue.shift()
+        let approved
+        try {
+          approved = await confirmOverwrite({
+            atInstall: true,
+            conflicts: payload.conflicts || [],
+            conflictCount: payload.conflictCount ?? (payload.conflicts?.length ?? 0),
+            totalFiles: 0,
+            staleFiles: [],
+            staleUnknown: false,
+            hasNestedZip: false,
+            invalidPaths: [],
+          })
+        } catch {
+          approved = false
+        }
+        try {
+          await invoke('db_confirm_install_overwrite', {
+            task_id: payload.taskId,
+            approved,
+          })
+        } catch (e) {
+          console.warn('[OverwriteConfirm] 覆盖确认答复失败:', e)
+        }
+      }
+      busy = false
+    }
+    listen('install-overwrite-confirm', (ev) => {
+      const payload = ev.payload || {}
+      if (payload.taskId == null) return
+      queue.push(payload)
+      drain()
+    })
+      .then((fn) => {
+        if (disposed) fn()
+        else unlisten = fn
+      })
+      .catch(() => {})
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [confirmOverwrite])
 
   // 按来源分组：其他 mod 优先，非 mod 文件在后
   const groups = useMemo(() => {
@@ -119,9 +190,18 @@ export function OverwriteConfirmProvider({ children }) {
       <Dialog open={!!check} onOpenChange={(_, { open }) => { if (!open) settle(false) }}>
         <DialogSurface style={{ maxWidth: '640px' }}>
           <DialogBody>
-            <DialogTitle>{blockedByInvalid ? t('workshop.overwriteInvalidTitle') : t('workshop.overwriteTitle')}</DialogTitle>
+            <DialogTitle>{blockedByInvalid
+              ? t('workshop.overwriteInvalidTitle')
+              : check?.atInstall
+                ? t('workshop.overwriteAtInstallTitle')
+                : t('workshop.overwriteTitle')}</DialogTitle>
             <DialogContent style={{ maxHeight: '70vh', overflowY: 'auto' }}>
-              {!!check?.conflictCount && (
+              {check?.atInstall && (
+                <Text className={styles.hint} size="small">
+                  {t('workshop.overwriteAtInstallHint')}
+                </Text>
+              )}
+              {!!check?.conflictCount && !check?.atInstall && (
                 <Text className={styles.hint} size="small">
                   {t('workshop.overwriteHint', {
                     total: check?.totalFiles ?? 0,
@@ -200,9 +280,11 @@ export function OverwriteConfirmProvider({ children }) {
                     {t('workshop.cancel')}
                   </Button>
                   <Button size="small" appearance="primary" onClick={() => settle(true)}>
-                    {check?.conflictCount
-                      ? t('workshop.overwriteConfirm')
-                      : t('workshop.continueInstall')}
+                    {check?.atInstall
+                      ? t('workshop.overwriteAtInstallConfirm')
+                      : check?.conflictCount
+                        ? t('workshop.overwriteConfirm')
+                        : t('workshop.continueInstall')}
                   </Button>
                 </>
               )}
