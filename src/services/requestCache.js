@@ -69,9 +69,10 @@ function touchCache(db, key, cachedAt) {
   if (!cachedAt || now - Number(cachedAt) < TOUCH_INTERVAL_MS) return
   try {
     db.execute('UPDATE request_cache SET cached_at = $1 WHERE cache_key = $2', [now, key])
-      .catch(() => { /* 静默：时间戳更新失败不影响读取 */ })
-  } catch {
+      .catch((e) => { healRequestCache(e) })
+  } catch (e) {
     // 静默：同步异常同样不能影响读取
+    healRequestCache(e)
   }
 }
 
@@ -173,8 +174,9 @@ async function indexPayload(db, command, cacheKey, payload, cachedAt) {
         params,
       )
     }
-  } catch {
-    // 静默：索引失败时仍可退回扫列表快照
+  } catch (e) {
+    // 静默：索引失败时仍可退回扫列表快照；若整表损坏则触发重建
+    healRequestCache(e)
   }
 }
 
@@ -479,7 +481,8 @@ export async function readRequestCacheIgnoringDevice(command, args) {
       return { payload, cachedAt: row.cached_at }
     }
     return null
-  } catch {
+  } catch (e) {
+    healRequestCache(e)
     return null
   }
 }
@@ -507,9 +510,58 @@ export async function readRequestCacheByCommand(command, limit = 24) {
       }
     }
     return out
-  } catch {
+  } catch (e) {
+    healRequestCache(e)
     return []
   }
+}
+
+// ── 缓存表损坏自愈 ──
+// SQLite 报 "database disk image is malformed" 时，按 cache_key 的读取会整表失败；
+// 上层（dbCall）为了不打断主流程只能静默降级，于是「缓存优先 → 后台刷新 → 对比缓存」
+// 这条链路全部失效（表现之一就是讨论区新帖蓝点永远不出现）。
+// request_cache / etag / entities 都是可再生的只读快照，不含用户数据，直接重建；
+// 只处理明确的结构损坏，锁冲突、表尚未建好等其它错误照旧忽略。
+let cacheHealPromise = null
+
+function isCacheCorruption(err) {
+  const msg = typeof err === 'string' ? err : (err?.message || String(err || ''))
+  // sqlx 的 SQLite 错误形如 "error returned from database: (code: 11) database disk image is malformed"
+  return /malformed|corrupt|(code:\s*11)/i.test(msg)
+}
+
+function healRequestCache(err) {
+  if (!isCacheCorruption(err) || cacheHealPromise) return
+  const detail = err?.message || String(err)
+  // 与缓存写入共用一条队列：避免重建过程中又有迟到的写入落下
+  cacheHealPromise = enqueueCacheTask(async () => {
+    try {
+      console.warn('[requestCache] 本地缓存表损坏，重建缓存表:', detail)
+      const db = await getDb()
+      await db.execute('DROP TABLE IF EXISTS request_cache')
+      await db.execute(`DROP TABLE IF EXISTS ${ETAG_TABLE}`)
+      await db.execute(`DROP TABLE IF EXISTS ${ENTITY_TABLE}`)
+      // 与 migration 19/22 的结构保持一致；索引由 ensureEntityTable 懒建
+      await db.execute(`CREATE TABLE request_cache (
+        cache_key TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        cached_at INTEGER NOT NULL
+      )`)
+      await ensureEtagTable(db)
+      await ensureEntityTable(db)
+      // 损坏表释放的页可能残留在 freelist，VACUUM 重写整个库回收；
+      // 有并发连接时可能失败，失败也不影响重建后的可用性
+      try { await db.execute('VACUUM') } catch { /* 静默 */ }
+      approxBytes = null
+      entityTablePromise = null
+      entityBackfillPromise = null
+    } catch (e) {
+      console.warn('[requestCache] 重建缓存表失败:', e)
+    } finally {
+      // 失败也允许下次再试
+      cacheHealPromise = null
+    }
+  })
 }
 
 /** 读缓存：命中返回 { payload, cachedAt }，未命中/异常返回 null */
@@ -532,7 +584,9 @@ export async function readRequestCache(key) {
       // ETag 缺失不影响缓存可用
     }
     return { payload, cachedAt: rows[0].cached_at, etag }
-  } catch {
+  } catch (e) {
+    // 结构损坏时缓存会一直读不出内容，顺手标记重建，下次调用即可恢复
+    healRequestCache(e)
     return null
   }
 }
@@ -605,8 +659,9 @@ async function doWriteRequestCache(key, payload, cachedAt, etag = null) {
     }
     await indexPayload(db, commandFromKey(key), key, payload, now)
     await pruneRequestCache(db)
-  } catch {
-    // 静默：写缓存失败不影响请求结果
+  } catch (e) {
+    // 静默：写缓存失败不影响请求结果；结构损坏时触发重建
+    healRequestCache(e)
   }
 }
 
@@ -651,8 +706,9 @@ async function doInvalidateRequestCache(commandNames) {
     // 大量失效（例如删帖/删 mod）同样会留下空闲页；不阻塞用户可见的写操作，
     // VACUUM 自带 try/catch 与冷却
     if (deleted > 100) void vacuumIfNeeded(db)
-  } catch {
-    // 静默
+  } catch (e) {
+    // 静默；结构损坏时触发重建
+    healRequestCache(e)
   }
 }
 
@@ -734,7 +790,8 @@ async function findCachedInPayloads(entityType, id, entityKey, commands, extract
       }
     }
     return null
-  } catch {
+  } catch (e) {
+    healRequestCache(e)
     return null
   }
 }

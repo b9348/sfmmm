@@ -70,12 +70,18 @@ function latestId(list) {
   return (list || []).reduce((max, d) => (d?.id > max ? d.id : max), 0)
 }
 
+/** 默认「最近更新」首页：只有这一屏能按最大帖子 id 判断有没有新帖 */
+function isNewestFeed(page, keyword, sortBy, sortOrder) {
+  return page === 1 && !keyword && sortBy === 'created_at' && sortOrder === 'desc'
+}
+
 /**
  * 讨论区：单一帖子流（投票帖在卡片上以徽标区分），不设内部 tab；
  * 详情使用 #/discuss/<id>?comment=<cid> hash（「我的」历史跳转定位用）。
  *
- * onNewContent：缓存优先渲染后，后台刷新拿到的列表比缓存多出新帖时回调
- * （由 Workshop 在「讨论区」页签上点蓝点提示）。只在未展示讨论区时回调。
+ * onNewContent：讨论区未展示（页签预加载/后台刷新）时，发现比本地缓存或
+ * 「已看基线」更新的帖子就回调（由 Workshop 在「讨论区」页签上点蓝点提示）。
+ * 只在未展示讨论区时回调，避免用户已经切进来才到达的刷新结果又把蓝点点回去。
  */
 export function Discussion({ active = true, onNewContent, onDetailOpenChange }) {
   const { t } = useTranslation()
@@ -155,6 +161,43 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
   useEffect(() => { onNewContentRef.current = onNewContent }, [onNewContent])
   const activeRef = useRef(active)
   useEffect(() => { activeRef.current = active }, [active])
+
+  // ── 未读蓝点的「已看基线」──
+  // 旧实现只拿 request_cache 里的列表和后台刷新结果比对：缓存被写操作整族失效、
+  // 或缓存表损坏读取失败时，根本没有可比对的旧数据，蓝点就永远不会出现。
+  // 这里额外把「用户真正看过的最新帖 id」持久化到 config 表（与请求缓存解耦），
+  // 预请求拿到的列表超过它即视为有新帖。
+  const lastSeenIdRef = useRef(0)
+  const baselineReadyRef = useRef(null)
+  // 最近一次展示的列表：首次切到讨论区时没有重新请求，靠它补记已看基线
+  const latestListRef = useRef([])
+  useEffect(() => {
+    baselineReadyRef.current = getConfig('discussion_last_seen_id')
+      .then((v) => {
+        const n = Number(v)
+        if (Number.isFinite(n) && n > lastSeenIdRef.current) lastSeenIdRef.current = n
+      })
+      .catch(() => { /* 读不到基线就按首次使用处理 */ })
+  }, [])
+  // 用户正在看默认最新页：把最大帖子 id 记为已看。只在 id 前进时落库，避免频繁写 SQLite
+  const rememberSeen = useCallback((list) => {
+    const newest = latestId(list)
+    if (!newest || newest <= lastSeenIdRef.current) return
+    lastSeenIdRef.current = newest
+    setConfig('discussion_last_seen_id', String(newest)).catch(() => {})
+  }, [])
+  // 预请求（讨论区未展示）拿到新列表：比已看基线还新才算未读
+  const notifyIfNewer = useCallback(async (newest, fallback) => {
+    if (activeRef.current) return
+    // 挂载后的首批预请求可能比 config 读取先返回，等基线就绪再判断
+    await (baselineReadyRef.current || Promise.resolve())
+    // 等待期间用户可能已经切到讨论区：不再提示
+    if (activeRef.current) return
+    const baseline = Math.max(lastSeenIdRef.current, Number(fallback) || 0)
+    // 首次使用没有基线时不做提示，避免把所有历史帖都当成未读
+    if (baseline > 0 && newest > baseline) onNewContentRef.current?.()
+  }, [])
+
   // { id, error }：fetchDetail 失败时记录，供提示按错误类型选文案
   const detailErrorRef = useRef(null)
   const notifyDetailUnavailable = useCallback((id) => {
@@ -390,13 +433,18 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
     if (!force) {
       const cached = peek(p, keyword, sort, order)
       if (cached) {
-        setDiscussions(cached.discussions)
+        latestListRef.current = cached.discussions || []
+        setDiscussions(latestListRef.current)
         setTotal(cached.total)
         setPage(cached.page)
         setError('')
         // 内存预取页也可能是离线降级产物，保留其缓存标注
         setListOfflineAt(cached.fromCache ? cached.cachedAt : null)
         prefetch(p + 1, keyword, sort, order)
+        // 用户正看着默认最新页：命中内存缓存的这一屏也算已看
+        if (isNewestFeed(p, keyword, sort, order) && activeRef.current) {
+          rememberSeen(latestListRef.current)
+        }
         return
       }
     }
@@ -404,30 +452,40 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
     setError('')
     try {
       const data = force ? await fetchFresh(p, keyword, sort, order) : await fetchPage(p, keyword, sort, order)
-      setDiscussions(data.discussions || [])
+      const feed = isNewestFeed(p, keyword, sort, order)
+      const newest = latestId(data.discussions)
+      latestListRef.current = data.discussions || []
+      setDiscussions(latestListRef.current)
       setTotal(data.total || 0)
       setPage(data.page || 1)
       setListOfflineAt(data.fromCache ? data.cachedAt : null)
+      // 用户正看着默认最新页：当前列表就是已看内容，记入基线
+      if (feed && activeRef.current) rememberSeen(data.discussions)
       // 缓存优先：首渲染可能是本地缓存列表，网络刷新完成后替换为最新数据；
       // 纪元已变（用户翻了页/换了条件）则丢弃旧刷新，避免覆盖新视图
       if (data.revalidate) {
-        const cachedLatest = latestId(data.discussions)
-        // 只有「默认时间倒序的首页」才能用最大帖子 id 判断有没有新帖：
-        // 其它排序/搜索/翻页下同一位置的 id 变化不等于有新内容
-        const isNewestFeed = p === 1 && !keyword && sort === 'created_at' && order === 'desc'
+        const cachedLatest = newest
         data.revalidate.then(fresh => {
           if (!fresh) return
           // 新帖提示不受纪元约束：纪元前进只说明视图被用户改掉了（如恢复持久化的
-          // 时间正序），这次默认排序的刷新结果仍足以判断有没有新帖
-          if (isNewestFeed && latestId(fresh.discussions) > cachedLatest && !activeRef.current) {
-            onNewContentRef.current?.()
+          // 时间正序），这次默认排序的刷新结果仍足以判断有没有新帖。
+          // 基线取「缓存里的旧列表」和「持久化的已看 id」的较大值：缓存被失效/损坏时
+          // 后者仍能工作，不会因为没命中缓存就永远不出蓝点。
+          if (feed && !activeRef.current) {
+            notifyIfNewer(latestId(fresh.discussions), cachedLatest).catch(() => {})
           }
           if (epoch !== listEpochRef.current) return
-          setDiscussions(fresh.discussions || [])
+          latestListRef.current = fresh.discussions || []
+          setDiscussions(latestListRef.current)
           setTotal(fresh.total || 0)
           setPage(fresh.page || 1)
           setListOfflineAt(null)
+          if (feed && activeRef.current) rememberSeen(fresh.discussions)
         })
+      } else if (feed && !activeRef.current) {
+        // 缓存未命中（首次安装 / 缓存被写操作整族失效 / 缓存表损坏）：没有旧列表可比，
+        // 直接用持久化的已看基线判断有没有新帖
+        notifyIfNewer(newest, 0).catch(() => {})
       }
     } catch (e) {
       // 存 Error 对象而非 e.message：AsyncView 需要 dbErrorCode 做差异化翻译
@@ -437,7 +495,7 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
     } finally {
       setLoading(false)
     }
-  }, [search, sortBy, sortOrder, peek, fetchPage, fetchFresh, prefetch])
+  }, [search, sortBy, sortOrder, peek, fetchPage, fetchFresh, prefetch, rememberSeen, notifyIfNewer])
 
   // 详情内的编辑/投票等更新后同步详情与列表
   const handleDetailUpdated = useCallback((updated) => {
@@ -490,9 +548,13 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
     if (!justBecameActive) return
     if (wasShown.current) {
       fetchList(1, search, sortBy, sortOrder, { force: true })
+    } else if (page === 1 && search === '' && sortBy === 'created_at' && sortOrder === 'desc') {
+      // 首次展示直接复用预加载结果，没走 fetchList 的 active 分支：
+      // 用户已经看到这一屏，补记已看基线（列表还没加载完时留空，等请求完成再记）
+      rememberSeen(latestListRef.current)
     }
     wasShown.current = true
-  }, [active, search, sortBy, sortOrder, fetchList])
+  }, [active, page, search, sortBy, sortOrder, fetchList, rememberSeen])
 
   // 时间正/倒序持久化到 sqlite config 表（个性化浏览习惯，跨会话保持）
   useEffect(() => {
