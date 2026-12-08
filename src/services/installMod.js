@@ -2,6 +2,7 @@ import { exists, remove } from '@tauri-apps/plugin-fs'
 import { invoke } from '@tauri-apps/api/core'
 import { getGamePath, getDb } from './dbHelper'
 import { blockInvalidPath, isSafeModKey, isSafeRelativePath } from './pathCheck'
+import { emitModInstallChanged } from './modInstallEvents'
 
 /**
  * 订阅下载（改造为后端执行）：创建后台任务并立即返回 taskId。
@@ -354,6 +355,8 @@ export async function uninstallMod({ modKey }) {
   // 删除 SQLite 安装记录
   await db.execute('DELETE FROM installed_workshop_mods WHERE mod_key = $1', [modKey])
   await db.execute('DELETE FROM installed_workshop_mod_files WHERE mod_key = $1', [modKey])
+  // 删除落库后广播：列表卡片靠这个事件把已安装徽章摘掉（页签常驻，不会重挂载）
+  emitModInstallChanged(modKey)
   // 注意：不置 subscription_tasks 为 cancelled——退订不改任务流表。
   // 重订时 db_subscribe_mod 的去重查询会校验 installed_workshop_mods 是否还在，
   // 不在则视为 done 失效允许新建重下重装；在则直接返回不重下。

@@ -31,6 +31,7 @@ import { upsertRatedModToCache, removeRatedModFromCache } from '../../services/r
 import CommentSection from './CommentSection'
 import BoostPanel from './BoostPanel'
 import { getDb, getGamePath } from '../../services/dbHelper'
+import { emitModInstallChanged } from '../../services/modInstallEvents'
 import { ConfirmDialog } from '../../components/common/ConfirmDialog'
 import { BackButton, CategoryBadge, FloatingActions, UserLink, OfflineCacheNotice, GameVersionBanner } from '../../components'
 import { NoticeBar } from '../../components/common/NoticeBar'
@@ -541,6 +542,9 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
           }
         }
         setInstalledByLang(verifiedByLang)
+        // 安装记录已落库（下载完成、退订、重进详情都会走到这里）：
+        // 广播给常驻的列表页，卡片上的已安装版本徽章随之刷新
+        emitModInstallChanged(mod.mod_key)
         const verified = Object.values(verifiedByLang)
         if (verified.length > 0) {
           setIsInstalled(true)

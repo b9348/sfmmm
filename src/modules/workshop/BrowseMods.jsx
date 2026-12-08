@@ -22,6 +22,7 @@ import { usePagePrefetch } from '../../hooks/usePagePrefetch'
 import { useGridColumns } from '../../hooks/useGridColumns'
 import { usePersistedNumber } from '../../hooks/usePersistedNumber'
 import { useHoverPrefetch } from '../../hooks/useHoverPrefetch'
+import { useInstalledVersions } from '../../hooks/useInstalledVersions'
 import { EditModPage, CreateModPage } from './ModEditorPage'
 import { getConfig, setConfig } from '../../services/dbHelper'
 import { checkV2Prereq } from '../../services/v2PrereqCheck'
@@ -30,6 +31,7 @@ import { useGameVersionGuard } from '../../components/common/useGameVersionGuard
 import { ModCard } from './ModCard'
 import { commentIdFromHash, consumeEntryPoint, discardEntryPoint, peekEntryPoint, restoreScroll } from '../../utils/navReturn'
 import { isDetailHash, previousView, restoreView } from '../../utils/navHistory'
+import { resolveModInstallState } from '../../utils/modInstallState'
 import { subscribeModDeleted } from './modEvents'
 import { usePlatform } from '../../hooks/usePlatform'
 
@@ -77,7 +79,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   const onConsumeRef = useRef(onConsumeNavTarget)
   useEffect(() => { onConsumeRef.current = onConsumeNavTarget }, [onConsumeNavTarget])
   const styles = useStyles()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { user, isLoggedIn } = useAuth()
   // 手机端不提供「发布 MOD」：编辑器依赖 PC 文件选择与本地打包
   const { isMobile } = usePlatform()
@@ -151,6 +153,10 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   const [editingMod, setEditingMod] = useState(null)
   const [showCreatePage, setShowCreatePage] = useState(false)
   const [itemsPerRow, handleItemsPerRowChange] = usePersistedNumber('workshop_items_per_row', { defaultValue: 3, logTag: 'BrowseMods' })
+  // 已安装模组的本地版本（按 mod_key 聚合）：卡片徽章只做「本地 vs 列表」比较，不发云请求
+  // active 变化时重读：工坊页签常驻挂载，切回本页不重新挂载
+  const { installedByKey } = useInstalledVersions({ active })
+  const uiLang = (i18n?.language || 'zh').split('-')[0]
   const [gridRef, gridColumns] = useGridColumns(itemsPerRow)
   const initialFetch = useRef(false)
   const rootRef = useRef(null)
@@ -817,6 +823,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
                 <ModCard
                   key={mod.id}
                   mod={mod}
+                  installState={resolveModInstallState(mod, installedByKey.get(mod.mod_key), uiLang)}
                   onMouseEnter={() => handleCardMouseEnter(mod)}
                   onMouseLeave={handleCardMouseLeave}
                   onMouseDown={() => handleCardMouseDown(mod)}
