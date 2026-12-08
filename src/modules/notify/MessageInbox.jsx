@@ -110,7 +110,7 @@ const useStyles = makeStyles({
  * 站内信：系统 / 管理员发给当前用户的消息。
  * 非默认 tab；由 NotifyPage 在「回复」页预加载。消息不落本地 SQLite 缓存。
  */
-export function MessageInbox({ visible = true }) {
+function MessageInbox({ visible = true }) {
   const { t } = useTranslation()
   const styles = useStyles()
   const { user, isLoggedIn } = useAuth()

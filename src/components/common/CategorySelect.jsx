@@ -81,5 +81,3 @@ export function CategorySelect({
     </Dropdown>
   )
 }
-
-export default CategorySelect

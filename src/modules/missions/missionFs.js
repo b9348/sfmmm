@@ -10,7 +10,7 @@ export function clearEntryCache() {
 }
 
 // 列表/计数/哈希均忽略的文件（如 v1 前置附带的作者说明 readme.txt，不展示、不参与记录）
-export function isIgnoredListingName(name) {
+function isIgnoredListingName(name) {
   if (!name) return false
   return name.toLowerCase() === 'readme.txt'
 }

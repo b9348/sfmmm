@@ -252,7 +252,7 @@ export function deriveNetStatus(s) {
 }
 
 /** 倒计时文案用的秒数：向上取整并至少 1 秒，避免显示「0 秒后」 */
-export function idleCountdownSecs(s) {
+function idleCountdownSecs(s) {
   if (s.idleRemainingMs === null || s.idleRemainingMs === undefined) return 0
   return Math.max(1, Math.ceil(s.idleRemainingMs / 1000))
 }

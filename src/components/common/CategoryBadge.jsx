@@ -21,5 +21,3 @@ export function CategoryBadge({ category, style, ...rest }) {
     </Badge>
   )
 }
-
-export default CategoryBadge

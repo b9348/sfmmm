@@ -160,7 +160,7 @@ export async function markNotificationsReadInCache(userId, entity, ids) {
 }
 
 /** 切换账号/清理用户数据时清空该用户的通知缓存 */
-export async function clearNotificationsCache(userId) {
+async function clearNotificationsCache(userId) {
   if (userId == null) return
   try {
     const db = await getDb()

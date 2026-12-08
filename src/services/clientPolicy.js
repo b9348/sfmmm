@@ -36,10 +36,6 @@ export function compareVersion(a, b) {
   return 0
 }
 
-export function currentAppVersion() {
-  return APP_VERSION
-}
-
 /** 同步读取上次成功策略；首次打开编辑器可立即显示横幅，不必等网络。 */
 export function getCachedClientPolicy() {
   return cache
@@ -77,14 +73,5 @@ export function needsUpdateForPublish(policy) {
  */
 export function needsUpdateForClient(policy) {
   if (!policy?.min_client_version) return false
-  return compareVersion(APP_VERSION, policy.min_client_version) < 0
-}
-
-/**
- * 服务端开启强制更新且当前版本低于最低可用版本时，客户端必须在发布/编辑入口
- * 也按“需更新”处理，而不是只依赖 RPC 的 426。
- */
-export function needsForceUpdate(policy) {
-  if (!policy?.force_update || !policy?.min_client_version) return false
   return compareVersion(APP_VERSION, policy.min_client_version) < 0
 }

@@ -25,7 +25,7 @@ let cursor = -1
 let blockUntil = 0
 let restorer = null
 
-export function normalizeHash(hash) {
+function normalizeHash(hash) {
   const s = String(hash ?? '')
   if (!s || s === '#') return ''
   return s.startsWith('#') ? s : '#' + s
@@ -147,10 +147,6 @@ export function noteView(view) {
   if (views.length > MAX_VIEWS) views = views.slice(views.length - MAX_VIEWS)
   cursor = views.length - 1
   return views[cursor]
-}
-
-export function currentView() {
-  return cursor >= 0 ? views[cursor] : null
 }
 
 /** 上一视图（游标不动） */

@@ -124,25 +124,6 @@ fn is_success(answer: &str) -> bool {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MdmStatus {
-    /// MDM 是否正在运行（= ipc.json 有效且本地端口在监听）
-    pub running: bool,
-}
-
-/// 探测 MDM 是否在运行。前端据此决定是否给出「请先打开 MDM」提示。
-/// 只验 ipc.json 可解析且端口在监听：判活不需要 `query:list` 把整个下载列表拉回来，
-/// 也不需要关心自动化 API 的开/关状态（加下载在 API 关闭时同样有效）。
-#[tauri::command(rename_all = "snake_case")]
-pub async fn mdm_status() -> MdmStatus {
-    let running = match read_endpoint() {
-        Some(ep) => connect(ep.port).await.is_some(),
-        None => false,
-    };
-    MdmStatus { running }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MdmSendResult {
     /// MDM 是否正在运行（false 时前端提示用户先打开它）
     pub running: bool,

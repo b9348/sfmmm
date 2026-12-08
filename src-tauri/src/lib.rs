@@ -125,7 +125,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_http::init())
         .invoke_handler(tauri::generate_handler![
             #[cfg(windows)]
             f95::f95_open_account,
@@ -217,16 +216,8 @@ pub fn run() {
             db::db_check_mod_key,
             db::db_delete_mod_file,
             db::mod_edit_open_workspace,
-            db::mod_edit_ensure_base,
-            db::mod_edit_import_directory,
             db::mod_edit_auto_apply,
             db::mod_edit_rescan_local,
-            db::mod_edit_stage_replace,
-            db::mod_edit_unstage_replace,
-            db::mod_edit_set_entry_excluded,
-            db::mod_edit_set_entry_selected,
-            db::mod_edit_add_files,
-            db::mod_edit_remove_added_entry,
             db::mod_edit_build_package,
             db::mod_edit_publish_package,
             db::mod_edit_discard_workspace,
@@ -306,7 +297,6 @@ pub fn run() {
             db::db_line_set,
             db::db_line_probe,
             // MDM（Mister Download Manager）集成：外部下载器接管
-            commands::mdm::mdm_status,
             commands::mdm::mdm_send_download,
             // 云服务登录态
             db::db_logout,

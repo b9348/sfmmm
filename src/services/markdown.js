@@ -73,5 +73,3 @@ marked.use({
 export function renderMarkdown(markdown) {
   return marked(markdown || '')
 }
-
-export { marked }

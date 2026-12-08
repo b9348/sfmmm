@@ -36,5 +36,3 @@ export function getAvatarUrl(filename) {
 export function getAllAvatars() {
   return Object.keys(avatarMap).sort()
 }
-
-export { avatarMap }

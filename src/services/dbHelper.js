@@ -46,7 +46,7 @@ export async function getGamePath() {
 }
 
 /** 游戏可执行文件名（游戏根目录下）。Rust 端 lib.rs 的 GAME_EXE_NAME / launch_game 与此保持一致。 */
-export const GAME_EXE_NAME = 'SecretFlasherManaka.exe'
+const GAME_EXE_NAME = 'SecretFlasherManaka.exe'
 
 /**
  * 由游戏目录推导游戏主程序路径，用于校验所选目录是否含游戏本体。

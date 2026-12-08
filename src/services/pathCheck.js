@@ -22,7 +22,7 @@ export async function hasNonAsciiPath(path) {
 }
 
 /** 弹出 Windows 原生警告框，告知用户路径含中文/非 ASCII 字符。 */
-export async function warnNonAsciiPath(path) {
+async function warnNonAsciiPath(path) {
   const body = i18n.t('pathCheck.message', { path })
   try {
     await message(body, {

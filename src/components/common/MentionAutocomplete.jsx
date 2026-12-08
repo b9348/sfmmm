@@ -538,5 +538,3 @@ export function MentionAutocomplete({ textareaRef, onChange, disabled = false })
     </div>
   )
 }
-
-export default MentionAutocomplete

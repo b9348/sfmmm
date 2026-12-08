@@ -375,5 +375,3 @@ export function CreateDiscussionPage({ authorId, initial = null, onClose, onCrea
     </div>
   )
 }
-
-export default CreateDiscussionPage

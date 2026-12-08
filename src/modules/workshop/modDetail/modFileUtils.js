@@ -34,7 +34,7 @@ export function applyPublishedVersions(translations, publishedVersions) {
 }
 
 // manifest 是文件路径列表（JSON 字符串），用于安装记录与文件列表预览
-export function parseManifest(raw) {
+function parseManifest(raw) {
   try {
     const list = JSON.parse(raw || '[]')
     return Array.isArray(list) ? list.filter(p => typeof p === 'string' && p) : []
@@ -77,7 +77,7 @@ function startsWithComponents(path, prefix) {
  * 3. 安装根的上级/本身（`BepInEx/`、`BepInEx/plugins/`）归一为空并丢弃；
  * 4. 已经相对安装根的条目原样返回。
  */
-export function normalizeManifestEntryPath(raw, category, modKey) {
+function normalizeManifestEntryPath(raw, category, modKey) {
   const norm = String(raw || '').replace(/\\/g, '/')
   const isDir = norm.endsWith('/')
   const comps = norm.split('/').filter(seg => seg && seg !== '.')

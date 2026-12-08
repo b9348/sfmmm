@@ -5,10 +5,6 @@
  * Rust 侧 `MAX_POLYGLOT_SIZE` 是最终防线；这里保证用户在选择/压缩阶段
  * 不会先通过预检、再在上传末尾被服务端拒绝。
  */
-export const MAX_MOD_UPLOAD_BYTES = 20 * 1024 * 1024
-export const POLYGLOT_COVER_OVERHEAD_BYTES = 16 * 1024
+const MAX_MOD_UPLOAD_BYTES = 20 * 1024 * 1024
+const POLYGLOT_COVER_OVERHEAD_BYTES = 16 * 1024
 export const MAX_PLAIN_MOD_FILE_BYTES = MAX_MOD_UPLOAD_BYTES - POLYGLOT_COVER_OVERHEAD_BYTES
-
-export function isPlainModFileTooLarge(size) {
-  return Number(size) > MAX_PLAIN_MOD_FILE_BYTES
-}

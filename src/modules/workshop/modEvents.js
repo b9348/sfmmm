@@ -6,7 +6,7 @@
  * 里的详情快照不会自己失效，需要事件把删除结果广播给其他视图处理。
  */
 
-export const MOD_DELETED_EVENT = 'sfmmm:workshop-mod-deleted'
+const MOD_DELETED_EVENT = 'sfmmm:workshop-mod-deleted'
 
 /**
  * 广播 mod 已删除。

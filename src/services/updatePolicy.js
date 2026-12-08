@@ -5,7 +5,7 @@
 
 // 静默自动更新失败退避时长（24h）：自动下载/自动应用连续失败后，此期间内
 // 不再自动发起下载/提升待应用，避免更新源不可达或安装反复失败时每次启动都重试
-export const AUTO_UPDATE_BACKOFF_MS = 24 * 60 * 60 * 1000
+const AUTO_UPDATE_BACKOFF_MS = 24 * 60 * 60 * 1000
 
 /**
  * 失败退避判定：最近失败时间戳距今 < 24h 视为退避中，不自动发起下载/应用
@@ -35,15 +35,4 @@ export function canAutoApply(st, latestVersion) {
     st.version &&
     st.version === latestVersion
   )
-}
-
-/**
- * 是否应重新下载当前最新版（canAutoApply 的取反语义，含"版本未知/不符/文件缺失/
- * 任务失败/无任务"），App.jsx 自动下载分支据此决定 prepareUpdate
- * @param {object|null} st - 任务状态行
- * @param {string} latestVersion - 当前最新版本号
- * @returns {boolean}
- */
-export function shouldDownload(st, latestVersion) {
-  return !canAutoApply(st, latestVersion)
 }

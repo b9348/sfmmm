@@ -255,5 +255,3 @@ export function ImageWithLoading({
     </span>
   )
 }
-
-export default ImageWithLoading

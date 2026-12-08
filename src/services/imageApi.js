@@ -26,7 +26,7 @@ function generateId() {
 const pendingStore = {}
 
 // 路径转 File
-export async function pathToFile(path) {
+async function pathToFile(path) {
   const bytes = await readFile(path)
   const name = path.split(/[/\\]/).pop() || 'image'
   const ext = name.split('.').pop()?.toLowerCase() || ''
@@ -71,7 +71,7 @@ export function createPendingImage(file, description = '') {
 }
 
 // 校验图片
-export function isValidImageFile(file) {
+function isValidImageFile(file) {
   if (!file || !file.type) return false
   if (!ALLOWED_MIME_TYPES.includes(file.type)) return false
   if (file.size > MAX_FILE_SIZE) return false
@@ -79,7 +79,7 @@ export function isValidImageFile(file) {
 }
 
 // File / Blob 转 data URL
-export function fileToDataUrl(file) {
+function fileToDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(reader.result)
@@ -100,16 +100,6 @@ export function unregisterPendingImages(ids) {
   for (const id of ids) {
     delete pendingStore[id]
   }
-}
-
-// 清空所有 pending 图片
-export function clearPendingImages() {
-  Object.keys(pendingStore).forEach(key => delete pendingStore[key])
-}
-
-// 获取 pending 图片
-export function getPendingImage(id) {
-  return pendingStore[id]
 }
 
 // 判断是否为 pending URL
@@ -259,7 +249,7 @@ export function stripPendingUrls(markdown, placeholder = '[图片]') {
 }
 
 // 提取 Markdown 中的 pending URL（含 alt 里嵌套图片的，一并收集，避免漏传）
-export function extractPendingUrlsFromMarkdown(markdown) {
+function extractPendingUrlsFromMarkdown(markdown) {
   if (!markdown) return []
   const urls = []
   for (const span of findMarkdownImageSpans(markdown)) {
@@ -273,7 +263,7 @@ export function extractPendingUrlsFromMarkdown(markdown) {
 }
 
 // 提取 HTML 中的 pending URL（data-imgbed-pending 属性）
-export function extractPendingUrlsFromHtml(html) {
+function extractPendingUrlsFromHtml(html) {
   if (!html) return []
   const parser = new DOMParser()
   const doc = parser.parseFromString(html, 'text/html')
@@ -293,7 +283,7 @@ export async function resolvePendingUrlForPreview(url) {
 }
 
 // 上传单个图片到图床（落临时文件后由 Rust 流式上传；Token 只在 Rust 侧）
-export async function uploadImageToImgbed({ file, folder, description = '' }) {
+async function uploadImageToImgbed({ file, folder, description = '' }) {
   // 重命名文件：保留原文件名，前面加唯一 ID 避免冲突
   const hasExt = file.name.includes('.')
   const ext = hasExt ? file.name.split('.').pop() : ''
@@ -323,7 +313,7 @@ export async function uploadImageToImgbed({ file, folder, description = '' }) {
 }
 
 // 删除图床图片（同样由 Rust 代理，避免前端持有 Token；走 dbCall 统一超时与网络指示灯）
-export async function deleteImageFromImgbed(fileUrl) {
+async function deleteImageFromImgbed(fileUrl) {
   if (!fileUrl) return { success: false }
   await dbCall('db_delete_imgbed_file', { file_url: fileUrl })
   return { success: true }
@@ -415,7 +405,7 @@ export async function resolvePendingImagesInMarkdown(markdown, options) {
 }
 
 // 解析 HTML 中的 pending 图片
-export async function resolvePendingImagesInHtml(html, options) {
+async function resolvePendingImagesInHtml(html, options) {
   return resolvePendingImages(
     html,
     extractPendingUrlsFromHtml,

@@ -7,7 +7,7 @@
  * 会折叠，必须跳过，避免把内容不同的包误判成同一个。
  */
 
-export function parseHashObject(raw) {
+function parseHashObject(raw) {
   if (!raw) return null
   let parsed
   try {
@@ -19,7 +19,7 @@ export function parseHashObject(raw) {
   return parsed
 }
 
-export function normalizeHashKey(key) {
+function normalizeHashKey(key) {
   return String(key).replace(/\\/g, '/').toLowerCase()
 }
 

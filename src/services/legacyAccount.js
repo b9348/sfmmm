@@ -31,7 +31,7 @@ export async function saveLegacyAccount(account) {
 }
 
 /** 读取本机记录的全部旧版账号（按最近检测时间倒序）。 */
-export async function listLegacyAccounts() {
+async function listLegacyAccounts() {
   const db = await getDb()
   const rows = await db.select(
     'SELECT user_id, username, avatar, r2_enabled FROM legacy_accounts ORDER BY detected_at DESC, user_id DESC',

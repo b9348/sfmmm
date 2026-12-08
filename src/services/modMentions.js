@@ -14,7 +14,7 @@ import { readRequestCacheByCommand } from './requestCache'
  * - 只有点「搜索」或按 Shift+Enter 才真正请求云端（模组列表 + 讨论列表）
  */
 
-export const MENTION_MOD = 'mod'
+const MENTION_MOD = 'mod'
 export const MENTION_DISCUSSION = 'discussion'
 
 /** 解析正文里的 @提及链接；不是提及链接返回 null */
@@ -50,12 +50,12 @@ const modsByKey = new Map()
 /** discussion id -> discussion */
 const discussionsById = new Map()
 
-export function rememberMod(mod) {
+function rememberMod(mod) {
   if (mod?.mod_key) modsByKey.set(mod.mod_key, mod)
   return mod
 }
 
-export function rememberDiscussion(d) {
+function rememberDiscussion(d) {
   if (d?.id != null) discussionsById.set(String(d.id), d)
   return d
 }
@@ -187,7 +187,7 @@ export async function runMentionSearch(query, lang = 'zh') {
  * 精确 > 前缀 > 子串 > 子序列。作者名与正文也参与匹配，
  * 方便只记得作者或帖子内容里的片段时也能找到。
  */
-export function fuzzyScore(text, query) {
+function fuzzyScore(text, query) {
   if (!text) return 0
   const t = String(text).toLowerCase()
   const q = String(query).toLowerCase()

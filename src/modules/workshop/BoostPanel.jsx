@@ -100,7 +100,7 @@ const useStyles = makeStyles({
  * 气泡内只渲染纯文本，不复刻自定义表情（Discourse 侧是 emoji 图片，本仓没有对应资源）。
  * 语义：每人对每帖 ≤1 条、≤16 字符、不提升排序。
  */
-export function BoostPanel({
+function BoostPanel({
   boosts = [], boostCount = 0, partial = false, myBoost, userId, isLoggedIn, onBoost, onUnboost,
 }) {
   const { t } = useTranslation()

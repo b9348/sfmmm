@@ -98,5 +98,3 @@ export function UserAvatar({ avatar, name, size = 18, className, userId = null }
     </span>
   )
 }
-
-export default UserAvatar

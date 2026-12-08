@@ -238,14 +238,6 @@ export async function deleteMod({ author_id, modId }) {
   return { success: true }
 }
 
-export async function deleteModWithFiles({ author_id, modId, files }) {
-  for (const file of files) {
-    await deleteModFile({ author_id, mod_id: Number(modId), lang_code: file.lang_code, fileUrl: file.file_url })
-  }
-  await dbCall('db_delete_mod', { author_id, mod_id: Number(modId) })
-  return { success: true }
-}
-
 // 强制删除（pnpm tauri dev）：物理包文件由服务端在事务删除后统一清理，
 // 前端只发一次删除命令，避免旧图床文件删除失败阻断数据库清理。
 export async function forceDeleteMod({ modId }) {
@@ -435,23 +427,6 @@ export async function openModEditWorkspace({ mod_id, user_id, lang_code, workspa
   })
 }
 
-/** 按需下载底包（本地内容寻址缓存命中时零网络流量） */
-export async function ensureModEditBase({ workspace_id, user_id }) {
-  return invokeModEdit('mod_edit_ensure_base', {
-    workspace_id,
-    user_id: Number(user_id) || 0,
-  })
-}
-
-/** 从本地构建产物目录导入，不需要底包；返回 import 汇总（缺失/多余/变更数） */
-export async function importModEditDirectory({ workspace_id, user_id, dir_path }) {
-  return invokeModEdit('mod_edit_import_directory', {
-    workspace_id,
-    user_id: Number(user_id) || 0,
-    dir_path,
-  })
-}
-
 /**
  * 打开面板后自动套用上次的本地来源：
  * 优先记住的目录按 file_hashes 比对（变化条目自动勾选）；目录不在时按每条
@@ -478,48 +453,6 @@ export async function rescanModEditLocal({ workspace_id, user_id }) {
   })
 }
 
-/** 把本地文件暂存为某个条目的替换内容（只允许原包中已存在的路径） */
-export async function stageModEditReplace({ workspace_id, user_id, entry_path, source_path }) {
-  return invokeModEdit('mod_edit_stage_replace', {
-    workspace_id,
-    user_id: Number(user_id) || 0,
-    entry_path,
-    source_path,
-  })
-}
-
-/** 撤销某个条目的替换 */
-export async function unstageModEditReplace({ workspace_id, user_id, entry_path }) {
-  return invokeModEdit('mod_edit_unstage_replace', {
-    workspace_id,
-    user_id: Number(user_id) || 0,
-    entry_path,
-  })
-}
-
-/**
- * 标记 / 撤销「删除」的条目（batch 支持多条）。
- * 只影响生成的新包，不会删除订阅者已安装的文件。
- */
-export async function setModEditEntryExcluded({ workspace_id, user_id, entry_paths, excluded }) {
-  return invokeModEdit('mod_edit_set_entry_excluded', {
-    workspace_id,
-    user_id: Number(user_id) || 0,
-    entry_paths: Array.isArray(entry_paths) ? entry_paths : [entry_paths],
-    excluded: !!excluded,
-  })
-}
-
-/** 勾选 / 取消「用本地新内容更新」的条目（只对内容有变化的条目生效） */
-export async function setModEditEntrySelected({ workspace_id, user_id, entry_paths, selected }) {
-  return invokeModEdit('mod_edit_set_entry_selected', {
-    workspace_id,
-    user_id: Number(user_id) || 0,
-    entry_paths: Array.isArray(entry_paths) ? entry_paths : [entry_paths],
-    selected: !!selected,
-  })
-}
-
 /** 生成整包（未替换条目原样透传），返回 built 元数据 */
 export async function buildModEditPackage({ workspace_id, user_id, draft = null, category = null }) {
   return invokeModEdit('mod_edit_build_package', {
@@ -528,37 +461,6 @@ export async function buildModEditPackage({ workspace_id, user_id, draft = null,
     // 草稿快照在编辑阶段只存在于前端内存，构建时一次性提交
     draft: draft || null,
     category: category || null,
-  })
-}
-
-/**
- * 新增文件进包。
- * - file_paths：手动选择的绝对路径（按分类规则推导包内路径）
- * - dir_relative_paths：本地导入目录中的多余文件相对路径
- * 返回的 duplicates 表示目标路径已存在、已按替换处理的条目。
- */
-export async function addModEditFiles({
-  workspace_id,
-  user_id,
-  file_paths = [],
-  dir_relative_paths = [],
-  game_path = null,
-}) {
-  return invokeModEdit('mod_edit_add_files', {
-    workspace_id,
-    user_id: Number(user_id) || 0,
-    file_paths,
-    dir_relative_paths,
-    game_path: game_path || null,
-  })
-}
-
-/** 删除本次新增的条目（从清单与暂存中移除） */
-export async function removeModEditAddedEntry({ workspace_id, user_id, entry_path }) {
-  return invokeModEdit('mod_edit_remove_added_entry', {
-    workspace_id,
-    user_id: Number(user_id) || 0,
-    entry_path,
   })
 }
 
@@ -726,7 +628,7 @@ async function computeFileHash(file) {
 // 逐文件指纹，与安装后本地文件系统（含递归展开的嵌套 zip）比对口径相同。
 // 关键：嵌套 zip 递归展开其内文件（与 installMod 的解压行为一致），而非跳过，
 // 否则含嵌套包的 mod（如多包一层的 v1）在预检时会误报差异。
-export async function computeZipFileHashes(file) {
+async function computeZipFileHashes(file) {
   try {
     const zip = await JSZip.loadAsync(file)
     const byName = {}

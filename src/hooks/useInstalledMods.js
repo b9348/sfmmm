@@ -8,7 +8,7 @@ import {
 } from '../utils/sourceHash'
 
 // 同一批候选（mod_key / 本地哈希 / 云端哈希）只跑一次校准：
-// MissionFolder 与 ModList 同时挂载时共享结果，避免重复请求。
+// 列表页重复挂载时共享同一个 promise，避免重复请求。
 let reconcileCache = { key: '', promise: null }
 
 /**

@@ -10,7 +10,7 @@
 import { invoke } from '@tauri-apps/api/core'
 
 /** 线路偏好：auto（探测可达则中继）/ direct（强制直连）/ relay（强制中继） */
-export const LINE_MODES = ['auto', 'direct', 'relay']
+const LINE_MODES = ['auto', 'direct', 'relay']
 
 /** 状态未就绪时的安全默认值：直连是既有能力，永远可用 */
 const EMPTY_STATUS = {

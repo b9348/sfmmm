@@ -114,8 +114,3 @@ export function useNavBrowsing() {
     }
   }, [])
 }
-
-/** 详情页内部只处理后退的兼容入口（签名与原 useMouseBackButton 一致） */
-export function useMouseBackButton(onBack, options = {}) {
-  useDetailNav({ onBack, ...options })
-}

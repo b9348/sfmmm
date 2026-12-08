@@ -371,5 +371,3 @@ export function LikeRecords({ panel, visible = true }) {
     </div>
   )
 }
-
-export default LikeRecords

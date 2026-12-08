@@ -154,5 +154,3 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
     </div>
   )
 }
-
-export default LocalMods

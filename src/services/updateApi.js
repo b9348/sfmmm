@@ -37,7 +37,7 @@ export function compareVersions(a, b) {
 /**
  * 检测新版本
  */
-export async function checkForUpdates() {
+async function checkForUpdates() {
   // 未配置版本清单地址时跳过（避免请求 undefined 报错）；
   // 本地 dev 已通过 .env 配置 VITE_LATEST_URL 时照常检测，便于本地验证更新链路
   if (!LATEST_URL) {

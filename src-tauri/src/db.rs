@@ -648,17 +648,6 @@ pub async fn db_has_session() -> bool {
     crate::api::has_token() || offline_dev()
 }
 
-/// 供本地流程标记 API 健康状态（信号灯用）。
-#[allow(dead_code)]
-pub(crate) fn mark_api_failure() {
-    crate::api::mark_failure();
-}
-
-#[allow(dead_code)]
-pub(crate) fn mark_api_success() {
-    crate::api::mark_success();
-}
-
 /// 带 ETag 的通用 RPC：前端只读缓存刷新时调用。
 /// 返回 `{ not_modified, etag, result }`；`not_modified` 为真时 `result` 为空，
 /// 前端直接复用本地缓存的 payload。

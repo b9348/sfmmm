@@ -763,5 +763,3 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
     </div>
   )
 }
-
-export default Discussion

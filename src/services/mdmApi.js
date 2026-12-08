@@ -13,19 +13,6 @@
 import { invoke } from '@tauri-apps/api/core'
 
 /**
- * 探测 MDM 是否在运行（ipc.json 有效且本地端口在监听）。
- * @returns {Promise<{running: boolean}>}
- */
-export async function getMdmStatus() {
-  try {
-    return await invoke('mdm_status')
-  } catch {
-    // 探测失败按"没在运行"处理：宁可提示用户先打开 MDM，也不要误报可用后点了没反应
-    return { running: false }
-  }
-}
-
-/**
  * 把下载任务交给 MDM。
  *
  * 传原始图床地址即可：后端会用与内置下载相同的 CDN 线路改写，

@@ -68,7 +68,7 @@ const useStyles = makeStyles({
  * 投票块（渲染）：支持 single / multiple / number。
  * 投票后调 onVoted 刷新详情；结果条形图按 percent 展示。
  */
-export function PollBlock({ poll, discussionId, userId, isLoggedIn, onVoted }) {
+function PollBlock({ poll, discussionId, userId, isLoggedIn, onVoted }) {
   const { t } = useTranslation()
   const styles = useStyles()
   const [selected, setSelected] = useState([])     // option ids（single/multiple）

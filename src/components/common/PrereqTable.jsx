@@ -432,5 +432,3 @@ function PrereqRow({ prereqKey, gamePath, onInstalled, onStatus }) {
     </TableRow>
   )
 }
-
-export default PrereqTable

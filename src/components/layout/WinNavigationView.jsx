@@ -530,5 +530,3 @@ export function WinNavigationView({
     </div>
   )
 }
-
-export default WinNavigationView

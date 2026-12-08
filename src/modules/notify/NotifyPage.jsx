@@ -162,5 +162,3 @@ export function NotifyPage({ onNavigate }) {
     </div>
   )
 }
-
-export default NotifyPage

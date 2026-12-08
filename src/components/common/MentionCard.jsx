@@ -253,5 +253,3 @@ export function MentionCard({ kind, refKey, label, variant = 'block', style }) {
     </div>
   )
 }
-
-export default MentionCard

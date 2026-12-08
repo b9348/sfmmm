@@ -1,7 +1,7 @@
 import { useModEditor } from './modEditor/useModEditor'
 import { ModEditorView } from './modEditor/ModEditorView'
 
-export function ModEditorPage({ mode, mod, onClose, onCreated, onUpdated, onRefresh }) {
+function ModEditorPage({ mode, mod, onClose, onCreated, onUpdated, onRefresh }) {
   const editor = useModEditor({ mode, initialMod: mod, onClose, onCreated, onUpdated, onRefresh })
   return <ModEditorView mode={mode} onClose={onClose} editor={editor} />
 }

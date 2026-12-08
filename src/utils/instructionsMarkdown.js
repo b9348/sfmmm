@@ -226,7 +226,7 @@ function normalizeMarkdown(markdown) {
 }
 
 /** 富文本（Tiptap HTML）转 Markdown。 */
-export function htmlToMarkdown(html) {
+function htmlToMarkdown(html) {
   if (!html) return ''
   const doc = new DOMParser().parseFromString(String(html), 'text/html')
   return normalizeMarkdown(blockChildren(doc.body, 0))

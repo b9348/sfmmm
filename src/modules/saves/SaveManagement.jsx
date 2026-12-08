@@ -380,5 +380,3 @@ export function SaveManagement() {
     </div>
   )
 }
-
-export default SaveManagement

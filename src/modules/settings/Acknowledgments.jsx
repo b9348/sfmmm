@@ -215,5 +215,3 @@ export function Acknowledgments() {
     </Card>
   )
 }
-
-export default Acknowledgments

@@ -268,12 +268,6 @@ pub fn mirror_fallback(url: &str) -> String {
     to_primary(url)
 }
 
-/// 上传响应归一化：服务器按请求 host 返回 publicUrl 时统一改回主域名，
-/// 保证落库 URL 与存量数据一致（imgbed_file_id_if_ours 的 host 校验依赖这一点）。
-pub fn normalize_to_primary(url: &str) -> String {
-    to_primary(url)
-}
-
 fn to_primary(url: &str) -> String {
     let Some(primary_host) = primary_host() else {
         return url.to_string();

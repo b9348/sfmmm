@@ -119,5 +119,3 @@ export function DiscussionCard({ discussion, onClick, onMouseEnter, onMouseLeave
     </Card>
   )
 }
-
-export default DiscussionCard

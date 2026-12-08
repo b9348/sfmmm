@@ -28,7 +28,7 @@ const DBERR_RE = /^\[DBERR:([A-Z_]+)\]\s*/
  * 兼容两种输入：已结构化的 Error（读 dbErrorCode）与原始错误串（解析前缀）。
  * code 为 null 表示非结构化错误（如前端自身超时兜底）。
  */
-export function parseDbError(raw) {
+function parseDbError(raw) {
   // dbCall 抛出的 Error 已剥离前缀，类别存在 dbErrorCode 上
   if (raw && typeof raw === 'object' && raw.dbErrorCode !== undefined) {
     return { code: raw.dbErrorCode, message: raw.message }
@@ -182,7 +182,7 @@ const FALLBACK_ONLY_COMMANDS = new Set([
  */
 export const CACHE_INVALIDATED_EVENT = 'sfmmm:cache-invalidated'
 // 服务端 426（CLIENT_OUTDATED）事件：App 根节点的全局升级弹窗监听它。
-export const CLIENT_OUTDATED_EVENT = 'sfmmm:client-outdated'
+const CLIENT_OUTDATED_EVENT = 'sfmmm:client-outdated'
 // 缓存优先命中后，后台网络刷新成功：页面据此立即撤掉「正在使用缓存」提示，
 // 不再等 6 秒 toast 自然消失（接口已经返回内容时继续提示会误导用户）。
 export const CACHE_REVALIDATED_EVENT = 'sfmmm:cache-revalidated'

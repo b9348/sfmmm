@@ -508,5 +508,3 @@ export function DownloadStatusBar() {
     </div>
   )
 }
-
-export default DownloadStatusBar

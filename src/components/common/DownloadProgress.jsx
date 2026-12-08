@@ -90,5 +90,3 @@ export function DownloadProgress({
     </div>
   )
 }
-
-export default DownloadProgress

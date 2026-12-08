@@ -151,5 +151,3 @@ export function ChangePasswordDialog({ open, onClose, onSuccess }) {
     </Dialog>
   )
 }
-
-export default ChangePasswordDialog

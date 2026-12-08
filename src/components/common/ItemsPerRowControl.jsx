@@ -39,5 +39,3 @@ export function ItemsPerRowControl({ value, onChange, disabled = false }) {
     </div>
   )
 }
-
-export default ItemsPerRowControl

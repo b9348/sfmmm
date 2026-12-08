@@ -101,5 +101,3 @@ export function GameMasterProvider({ children }) {
 
   return <GameMasterContext.Provider value={value}>{children}</GameMasterContext.Provider>
 }
-
-export default GameMasterProvider

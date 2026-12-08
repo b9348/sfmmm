@@ -59,7 +59,7 @@ function relativeUnder(base, absPath) {
  * @param {string}  [opts.modKey]         v2 的 mod_key
  * @returns {Promise<{ files: Array<{zipPath:string,data:Uint8Array,size:number}>, dirs: string[] }>}
  */
-export async function collectOneSelection({
+async function collectOneSelection({
   selection, isDirectory, gamePath, category, modKey,
 }) {
   const files = []

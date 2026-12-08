@@ -292,5 +292,3 @@ export function MyDiscussions({ userId, isLoggedIn, onOpenDiscussion, active = t
     </div>
   )
 }
-
-export default MyDiscussions

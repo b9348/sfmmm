@@ -41,7 +41,7 @@ export function fingerprint(root) {
 }
 
 /** 找版本号对应的安装包；同版本有多个时取修改时间最新的一个 */
-export function locateInstaller(root, version) {
+function locateInstaller(root, version) {
   const dir = path.join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis')
   if (!existsSync(dir)) return null
   const hits = readdirSync(dir)

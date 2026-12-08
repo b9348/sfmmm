@@ -63,7 +63,7 @@ function isCardLabel(raw) {
  * 只认「这一行除了链接以外，最多还有一个短标签」的写法。
  * tail 是链接后面的「提取码：abcd」，属于正文，调用方要原样渲染在卡片之后。
  */
-export function matchCardLine(line) {
+function matchCardLine(line) {
   const trimmed = line.trim()
   if (!trimmed) return null
   // > 引用、# 标题：保留原始 Markdown 结构
@@ -102,12 +102,6 @@ export function matchCardLine(line) {
   // 标签去掉分隔冒号
   const label = before.replace(/[:：]\s*$/, '').trim()
   return { label, url, tail: note ? note[0] : '', listItem }
-}
-
-export function isBareUrlLine(text) {
-  const t = text.trim()
-  if (!t || t.includes('\n')) return false
-  return URL_CORE.test(cleanUrl(t))
 }
 
 /**

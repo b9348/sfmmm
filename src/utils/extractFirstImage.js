@@ -41,5 +41,3 @@ export function extractFirstImage(content) {
   text = text.replace(IMG_TAG_RE, ' ').replace(/\s+/g, ' ').trim()
   return { image, text }
 }
-
-export default extractFirstImage

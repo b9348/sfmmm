@@ -141,7 +141,7 @@ function isRunning(status) {
 // （dll/folder/composite 都在 BepInEx/plugins 下 → mods；v1/v2 各自对应）
 const LOCAL_TAB_BY_CATEGORY = { v1: 'v1', v2: 'v2' }
 
-export function SubscriptionRecords({ active = true }) {
+function SubscriptionRecords({ active = true }) {
   const { t } = useTranslation()
   const styles = useStyles()
   const { openMod, openLocalMods } = useUserNav()
