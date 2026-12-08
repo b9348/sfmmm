@@ -94,12 +94,30 @@ pub fn build_image_polyglot(true_image: &Path, out: &Path) -> Result<ImageInfo, 
     if out.exists() {
         return Err(format!("输出文件已存在，拒绝覆盖: {}", out.display()));
     }
-    let mut true_bytes = Vec::new();
+    // 文件图种（封面 + 7z/zip）不是图片：若误走图片上传，套壳后代理只会
+    // 解出内层压缩包，浏览器仍显示封面。直接拒绝，避免产出“永远显示封面”的图。
+    if crate::db::polyglot::looks_like_polyglot(true_image) {
+        return Err("这是文件图种（封面 + 压缩包），不能作为图片上传".into());
+    }
+    let mut payload = Vec::new();
     File::open(true_image)
         .map_err(|e| err("打开真实图片失败", e))?
-        .read_to_end(&mut true_bytes)
+        .read_to_end(&mut payload)
         .map_err(|e| err("读取真实图片失败", e))?;
-    if true_bytes.is_empty() {
+
+    // 源文件已经是图片图种（例如用户把直链另存后重新上传）：先剥掉外层。
+    // 不处理会二次套壳，代理只解一层，看到的仍然是封面。
+    for _ in 0..4 {
+        match parse_image_header(&payload) {
+            Ok(Some(info)) if info.end() <= payload.len() as u64 => {
+                let start = info.real_offset as usize;
+                let end = info.end() as usize;
+                payload = payload[start..end].to_vec();
+            }
+            _ => break,
+        }
+    }
+    if payload.is_empty() {
         return Err("真实图片为空".into());
     }
 
@@ -107,17 +125,17 @@ pub fn build_image_polyglot(true_image: &Path, out: &Path) -> Result<ImageInfo, 
     let marker_len = MARKER_PAYLOAD_LEN + 4; // FF+marker+len+payload
     let real_offset = COVER.len() as u64 + marker_len as u64;
     let mut hasher = Sha256::new();
-    hasher.update(&true_bytes);
+    hasher.update(&payload);
     let digest = hasher.finalize();
     let mut sha16 = [0u8; 16];
     sha16.copy_from_slice(&digest[..16]);
-    let marker = marker_bytes(real_offset, true_bytes.len() as u64, &sha16);
+    let marker = marker_bytes(real_offset, payload.len() as u64, &sha16);
 
-    let mut out_bytes = Vec::with_capacity(COVER.len() + marker.len() + true_bytes.len());
+    let mut out_bytes = Vec::with_capacity(COVER.len() + marker.len() + payload.len());
     out_bytes.extend_from_slice(&COVER[..insert_at]);
     out_bytes.extend_from_slice(&marker);
     out_bytes.extend_from_slice(&COVER[insert_at..]);
-    out_bytes.extend_from_slice(&true_bytes);
+    out_bytes.extend_from_slice(&payload);
 
     let file = create_new_file(out)?;
     let mut file = file;
@@ -127,9 +145,9 @@ pub fn build_image_polyglot(true_image: &Path, out: &Path) -> Result<ImageInfo, 
 
     Ok(ImageInfo {
         real_offset,
-        real_len: true_bytes.len() as u64,
+        real_len: payload.len() as u64,
         sha16,
-        mime: detect_mime(&true_bytes),
+        mime: detect_mime(&payload),
     })
 }
 
@@ -309,6 +327,37 @@ mod tests {
 
         // 外层仍能被 JPEG 解析器接受（System.Drawing 在阶段 0 已验证同一个封面）。
         assert_eq!(&fs::read(&out).unwrap()[..3], &[0xFF, 0xD8, 0xFF]);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reuploading_an_image_polyglot_is_normalized() {
+        let dir = temp_dir("reupload");
+        let true_file = dir.join("true.png");
+        fs::write(&true_file, png_payload()).unwrap();
+        let first = dir.join("first.jpg");
+        build_image_polyglot(&true_file, &first).unwrap();
+
+        // 把直链另存后再上传：源文件已带 APP15，必须剥掉旧封面再套新壳，
+        // 否则代理只解一层，看到的仍是封面。
+        let second = dir.join("second.jpg");
+        let info = build_image_polyglot(&first, &second).unwrap();
+        assert_eq!(info.real_len, png_payload().len() as u64);
+        assert_eq!(info.mime, "image/png");
+        assert_eq!(read_true_image(&second, &info).unwrap(), png_payload());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn file_polyglot_is_rejected_as_image() {
+        let dir = temp_dir("file-polyglot");
+        let src = dir.join("package.png");
+        let mut bytes = COVER.to_vec();
+        bytes.extend_from_slice(&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]);
+        fs::write(&src, &bytes).unwrap();
+        let out = dir.join("cover.jpg");
+        let err = build_image_polyglot(&src, &out).unwrap_err();
+        assert!(err.contains("文件图种"), "unexpected error: {err}");
         let _ = fs::remove_dir_all(dir);
     }
 
