@@ -93,8 +93,8 @@ const useStyles = makeStyles({
   textarea: { flex: 1 },
   commentItem: { padding: '10px 12px', marginBottom: '8px' },
   commentHeader: { display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' },
-  commentTime: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeSmall },
-  commentContent: { lineHeight: 1.5 },
+  commentTime: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeSmall, fontVariantNumeric: 'tabular-nums' },
+  commentContent: { lineHeight: 1.5, fontVariantNumeric: 'tabular-nums' },
   // 这里不再用 Card 承载回复，负 margin 会把这一行压进头像/正文里，改成正常行距
   replyTarget: {
     display: 'flex',

@@ -36,6 +36,7 @@ const useStyles = makeStyles({
   meta: {
     color: tokens.colorNeutralForeground2,
     fontSize: tokens.fontSizeSmall,
+    fontVariantNumeric: 'tabular-nums',
   },
   description: {
     display: '-webkit-box',
@@ -45,6 +46,7 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground2,
     fontSize: tokens.fontSizeSmall,
     lineHeight: '1.4',
+    fontVariantNumeric: 'tabular-nums',
   },
 })
 

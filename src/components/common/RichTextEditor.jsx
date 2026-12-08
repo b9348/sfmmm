@@ -351,6 +351,9 @@ const useContentStyles = makeStyles({
   content: {
     fontSize: tokens.fontSizeSmall,
     lineHeight: '1.5',
+    // 等宽数字：评论/楼中楼里的版本号、日期、计数、价格等数字列对齐，
+    // 避免比例字体下数字宽度不一导致的抖动
+    fontVariantNumeric: 'tabular-nums',
     // 评论区 / 讨论区卡片这类紧凑容器的宽度是固定的（楼中楼还要按层级缩进），
     // 用户粘贴长 URL、整串英文、base64 之类「没有断行点」的文本时，
     // 默认的 overflow-wrap: normal 会整段压出卡片右侧而不换行。
@@ -358,6 +361,14 @@ const useContentStyles = makeStyles({
     overflowWrap: 'anywhere',
     wordBreak: 'break-word',
     minWidth: 0,
+    // 段落间距：全局 * { margin: 0 } 清掉了 <p> 默认外边距，空行分段后两段会
+    // 粘在一起，看起来像没换行。这里补回一段行距，空一行才真正「空」出来
+    '& p': {
+      margin: '0 0 1em',
+    },
+    '& > :last-child, & > :last-child > :last-child': {
+      marginBottom: 0,
+    },
     '& ul, & ol': {
       paddingLeft: '20px',
     },
@@ -423,6 +434,8 @@ const useArticleContentStyles = makeStyles({
   content: {
     fontSize: '15px',
     lineHeight: '1.7',
+    // 与紧凑版一致：正文里的数字列（版本号、日期、表格数值）统一等宽
+    fontVariantNumeric: 'tabular-nums',
     color: tokens.colorNeutralForeground1,
     wordBreak: 'break-word',
     '& > :first-child, & > :first-child > :first-child': {
@@ -709,6 +722,9 @@ export function MarkdownEditor({ value, onChange, placeholder, maxLength, disabl
   const { attach: attachPreviewHeight, heightStyle: previewHeightFn } = previewHeightState || {}
   const { t } = useTranslation()
   const styles = useStyles()
+  // 预览正文与「发出去之后」的评论/楼中楼共用同一套排版（字号/行高/段距/等宽数字），
+  // 否则预览里看不到空行，实际渲染才有，或反之
+  const contentStyles = useContentStyles()
   const textareaRef = useRef(null)
   const highlightRef = useRef(null)
   const highlightContentRef = useRef(null)
@@ -1129,7 +1145,7 @@ export function MarkdownEditor({ value, onChange, placeholder, maxLength, disabl
       ref={split ? undefined : attachPreviewHeight}
       style={split ? undefined : previewHeightStyle}
     >
-      {previewLoading ? t('editor.previewLoading') : previewBody}
+      {previewLoading ? t('editor.previewLoading') : <div className={contentStyles.content}>{previewBody}</div>}
     </div>
   )
 
@@ -1371,6 +1387,14 @@ function htmlToReact(html, imgClasses) {
       if (child.nodeType !== 1) return
       const tag = child.tagName.toLowerCase()
       if (HTML_SKIP_TAGS.has(tag)) return
+      // marked 开启 breaks 后，图片下一行写说明会多渲染出一个 <br>；正文图片本身
+      // 是块级（独占一行），这个 <br> 只会再撑出一条空行。标题/表格/链接里的
+      // 图片仍是行内排版，那里的 <br> 有实际意义，保留
+      if (tag === 'br') {
+        const inlineCtx = [...ancestors].some((t) => INLINE_IMG_CONTEXT_TAGS.has(t))
+        const prev = out[out.length - 1]
+        if (!inlineCtx && prev && typeof prev !== 'string' && prev.type === ImageWithLoading) return
+      }
       if (tag === 'img') {
         const src = child.getAttribute('src') || ''
         if (!src) return
@@ -1513,7 +1537,7 @@ export function MarkdownContent({ markdown, onImageClick, variant = 'compact', p
 
   // 纯文本模式没有 styles.content 兜底（containerClass 为 undefined），
   // 换行规则只能写在 inline style 上；缺了 overflowWrap 时长链接会顶出容器
-  const plainTextStyle = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }
+  const plainTextStyle = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' }
 
   let body
   if (!hasSpecial) {

@@ -36,10 +36,12 @@ const useStyles = makeStyles({
     fontSize: tokens.fontSizeSmall,
     minWidth: '44px',
     textAlign: 'right',
+    fontVariantNumeric: 'tabular-nums',
   },
   count: {
     color: tokens.colorNeutralForeground3,
     fontSize: tokens.fontSizeSmall,
+    fontVariantNumeric: 'tabular-nums',
   },
   numButtons: {
     display: 'flex',

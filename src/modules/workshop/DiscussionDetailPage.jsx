@@ -60,10 +60,12 @@ const useStyles = makeStyles({
   meta: {
     color: tokens.colorNeutralForeground3,
     fontSize: tokens.fontSizeSmall,
+    fontVariantNumeric: 'tabular-nums',
   },
+  // 行高/字号/段距由正文组件的 article 变体统一提供（与 mod 详情页「详细说明」同套排版），
+  // 这里只负责定位与断行
   body: {
     marginTop: '12px',
-    lineHeight: '1.6',
     wordBreak: 'break-word',
   },
   stats: {
@@ -73,6 +75,7 @@ const useStyles = makeStyles({
     marginTop: '12px',
     color: tokens.colorNeutralForeground3,
     fontSize: tokens.fontSizeSmall,
+    fontVariantNumeric: 'tabular-nums',
   },
   // 编辑覆盖层：盖住详情页（含 zIndex 1000 的 FloatingActions），
   // 让 CommentSection 保持挂载以保留浏览位置
@@ -245,8 +248,8 @@ export function DiscussionDetailPage({ discussion, onBack, scrollToCommentId, on
         {detail.content && (
           <div className={styles.body}>
             {detail.content_format === 'richtext'
-              ? <RichTextContent html={detail.content} onImageClick={lightbox.open} />
-              : <MarkdownContent markdown={detail.content} onImageClick={lightbox.open} />}
+              ? <RichTextContent html={detail.content} onImageClick={lightbox.open} variant="article" />
+              : <MarkdownContent markdown={detail.content} onImageClick={lightbox.open} variant="article" />}
           </div>
         )}
 

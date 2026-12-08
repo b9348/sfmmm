@@ -172,10 +172,14 @@ const useStyles = makeStyles({
   meta: {
     color: tokens.colorNeutralForeground2,
     fontSize: tokens.fontSizeBase300,
+    // 创建/更新时间与评分数字等宽
+    fontVariantNumeric: 'tabular-nums',
   },
   description: {
     fontSize: tokens.fontSizeBase300,
     lineHeight: '1.8',
+    // 简介里的版本号/日期/数字统一等宽，避免与详细说明、评论区不一致
+    fontVariantNumeric: 'tabular-nums',
     color: tokens.colorNeutralForeground2,
     whiteSpace: 'pre-wrap',
   },

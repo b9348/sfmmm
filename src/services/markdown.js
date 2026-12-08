@@ -55,6 +55,10 @@ function isInlineTagAtLineStart(src) {
 }
 
 marked.use({
+  // 用户正文（评论、楼中楼、讨论帖、模组说明）几乎都把「回车」当换行用：
+  // 开启 GFM 的 breaks 后，单个换行渲染成 <br>，空一行（两下回车）才是新段落。
+  // 不开启时单换行会被折叠成一个空格，表现为「明明输入了换行，预览和正文里却没有换行」。
+  breaks: true,
   tokenizer: {
     // 返回 undefined = 这条 tokenizer 不认领，交由后面的块级规则（paragraph 等）处理；
     // 返回 false 才是「用 marked 自带实现」
