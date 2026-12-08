@@ -10,12 +10,7 @@ import {
 import { listMyDiscussions, listMyDiscussionComments } from '../../services/workshopApi'
 import { EmptyState, ImageWithLoading } from '../../components'
 import { extractFirstImage } from '../../utils/extractFirstImage'
-
-const POLL_TYPE_LABELS = {
-  single: 'discussion.pollSingle',
-  multiple: 'discussion.pollMultiple',
-  number: 'discussion.pollNumber',
-}
+import { pollTypeLabelKey } from './discussionMeta'
 
 const useStyles = makeStyles({
   root: {
@@ -217,7 +212,7 @@ export function MyDiscussions({ userId, isLoggedIn, onOpenDiscussion, active = t
             <Text className={styles.title} truncate>{item.title}</Text>
             {kind === 'post' && item.poll_type && (
               <Badge appearance="outline" size="small" style={{ whiteSpace: 'nowrap' }}>
-                {t(POLL_TYPE_LABELS[item.poll_type] || 'discussion.pollSingle')}
+                {t(pollTypeLabelKey(item.poll_type))}
               </Badge>
             )}
           </div>

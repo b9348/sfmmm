@@ -14,6 +14,7 @@ use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
 use crate::db::{db_err, ApiResponse, DbErrorKind};
+use crate::env_util::{env_value, push_unique, split_bases};
 
 const TOKEN_FILE: &str = "api_token";
 
@@ -127,33 +128,6 @@ static LINE_RESOLVED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_n
 
 fn line_state() -> &'static RwLock<LineState> {
     LINE.get_or_init(|| RwLock::new(LineState::default()))
-}
-
-fn clean_base(raw: &str) -> Option<String> {
-    let t = raw.trim().trim_end_matches('/');
-    if t.is_empty() {
-        None
-    } else {
-        Some(t.to_string())
-    }
-}
-
-/// 运行时环境变量优先，其次构建期注入值；空值视为未配置。
-fn env_value(name: &str, builtin: Option<&'static str>) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| builtin.map(str::to_string))
-}
-
-fn split_bases(raw: &str) -> Vec<String> {
-    raw.split(',').filter_map(clean_base).collect()
-}
-
-fn push_unique(list: &mut Vec<String>, base: String) {
-    if !list.iter().any(|existing| existing == &base) {
-        list.push(base);
-    }
 }
 
 /// 已配置的线路基址，顺序：线路 1 → 备用域名（按配置顺序）→ IP 直连。
@@ -1029,7 +1003,7 @@ mod tests {
     #[test]
     fn split_bases_trims_and_keeps_order() {
         assert_eq!(
-            split_bases(" https://a/x/ , https://b/x ,, "),
+            crate::env_util::split_bases(" https://a/x/ , https://b/x ,, "),
             vec!["https://a/x".to_string(), "https://b/x".to_string()]
         );
     }

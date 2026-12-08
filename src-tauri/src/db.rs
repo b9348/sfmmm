@@ -36,6 +36,12 @@ pub use mod_edit::*;
 pub use subscribe::*;
 pub use update::*;
 
+/// 统一的错误上下文包装：`{context}: {e}`。
+/// 图种打包/还原等模块共用，避免各写一份同名 helper。
+pub(crate) fn err(context: &str, e: impl std::fmt::Display) -> String {
+    format!("{context}: {e}")
+}
+
 /// 统一的 HTTP User-Agent：`sfmmm/<版本> (<仓库地址>)`。
 pub fn user_agent() -> String {
     match option_env!("GITHUB_REPO").filter(|s| !s.is_empty()) {

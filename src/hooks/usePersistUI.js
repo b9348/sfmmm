@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { getCurrentWindow, PhysicalSize, PhysicalPosition } from '@tauri-apps/api/window'
-import { getDb as getSharedDb } from '../services/dbHelper'
+import { getConfigs, setConfig } from '../services/dbHelper'
 import { isMobileUA } from './usePlatform'
 
 function debounce(fn, delay) {
@@ -11,27 +11,10 @@ function debounce(fn, delay) {
   }
 }
 
-async function getDb() {
-  try {
-    return await getSharedDb()
-  } catch (e) {
-    console.warn('[usePersistUI] DB not available:', e)
-    return null
-  }
-}
-
+// 窗口几何/侧栏状态不值得因为读失败阻断启动：统一吞掉错误并回默认值
 async function readConfig(keys) {
-  const db = await getDb()
-  if (!db) return {}
   try {
-    const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ')
-    const rows = await db.select(
-      `SELECT ` + "`key`" + `, value FROM config WHERE ` + "`key`" + ` IN (${placeholders})`,
-      keys
-    )
-    const map = {}
-    rows.forEach(r => { map[r.key] = r.value })
-    return map
+    return await getConfigs(keys)
   } catch (e) {
     console.warn('[usePersistUI] readConfig error:', e)
     return {}
@@ -40,12 +23,7 @@ async function readConfig(keys) {
 
 async function writeConfig(key, value) {
   try {
-    const db = await getDb()
-    if (!db) return
-    await db.execute(
-      `INSERT OR REPLACE INTO config (id, ` + "`key`" + `, value) VALUES ((SELECT id FROM config WHERE ` + "`key`" + ` = $1), $1, $2)`,
-      [key, value]
-    )
+    await setConfig(key, value)
   } catch (e) {
     console.warn('[usePersistUI] writeConfig error:', key, e)
   }

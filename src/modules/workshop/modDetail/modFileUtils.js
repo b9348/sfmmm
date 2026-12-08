@@ -1,14 +1,4 @@
-export function compareSemver(a, b) {
-  const normalize = v => (v || '').replace(/^v/i, '')
-  const pa = normalize(a).split('.').map(Number)
-  const pb = normalize(b).split('.').map(Number)
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const na = pa[i] || 0
-    const nb = pb[i] || 0
-    if (na !== nb) return na - nb
-  }
-  return 0
-}
+export { compareSemver } from '../../../utils/version'
 
 /**
  * 保存 meta 时实际写库的翻译版本：以「这次真正发布出去的版本」为准。

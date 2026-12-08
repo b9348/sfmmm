@@ -23,12 +23,7 @@ import BoostPanel from './BoostPanel'
 import { CreateDiscussionPage } from './CreateDiscussionPage'
 import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
-
-const POLL_TYPE_LABELS = {
-  single: 'discussion.pollSingle',
-  multiple: 'discussion.pollMultiple',
-  number: 'discussion.pollNumber',
-}
+import { pollTypeLabelKey } from './discussionMeta'
 
 const useStyles = makeStyles({
   root: {
@@ -215,7 +210,7 @@ export function DiscussionDetailPage({ discussion, onBack, scrollToCommentId, on
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           {detail.type === 'poll' && poll && (
             <Badge appearance="outline" size="small" style={{ whiteSpace: 'nowrap' }}>
-              {t(POLL_TYPE_LABELS[poll.poll_type] || 'discussion.pollSingle')}
+              {t(pollTypeLabelKey(poll.poll_type))}
             </Badge>
           )}
           {detail.status !== 'active' && (

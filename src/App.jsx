@@ -1,6 +1,6 @@
 import { useState, useEffect, useReducer, useRef, useCallback, lazy, Suspense } from 'react'
 import { listen } from '@tauri-apps/api/event'
-import { FluentProvider, webLightTheme, webDarkTheme, Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, DialogTrigger, Button, Text, Toaster, Spinner } from '@fluentui/react-components'
+import { FluentProvider, webLightTheme, webDarkTheme, Text, Toaster, Spinner } from '@fluentui/react-components'
 import { BottomToaster } from './components/common/BottomToaster'
 
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components'
@@ -12,6 +12,7 @@ import { TitleBar } from './components/TitleBar'
 import SpotlightGuide from './components/common/SpotlightGuide'
 import { DropRestoreToast } from './components/common/DropRestoreToast'
 import { ClientOutdatedDialog } from './components/common/ClientOutdatedDialog'
+import { ConfirmDialog } from './components/common/ConfirmDialog'
 
 // 页面级模块按需加载：首屏只装载侧栏、标题栏与 Provider 骨架，切到哪个 tab 才去
 // 取哪个页面的代码。原先经 `./modules` 桶文件全量静态导入，tiptap / jszip / marked
@@ -717,24 +718,16 @@ function App() {
         </LegacyAccountProvider>
         </GameMasterProvider>
 
-        <Dialog open={!!uninstallTarget} onOpenChange={(_, { open }) => !open && setUninstallTarget(null)}>
-          <DialogSurface>
-            <DialogBody>
-              <DialogTitle>{t('workshop.confirmUninstall')}</DialogTitle>
-              <DialogContent>
-                <Text size="small">{t('workshop.uninstallHint')}</Text>
-              </DialogContent>
-              <DialogActions>
-                <DialogTrigger disableButtonEnhancement>
-                  <Button size="small" appearance="subtle">{t('workshop.cancel')}</Button>
-                </DialogTrigger>
-                <Button size="small" appearance="primary" onClick={confirmUninstall} disabled={uninstalling}>
-                  {uninstalling ? t('workshop.processing') : t('workshop.uninstall')}
-                </Button>
-              </DialogActions>
-            </DialogBody>
-          </DialogSurface>
-        </Dialog>
+        <ConfirmDialog
+          open={!!uninstallTarget}
+          onClose={() => setUninstallTarget(null)}
+          title={t('workshop.confirmUninstall')}
+          onConfirm={confirmUninstall}
+          confirmText={uninstalling ? t('workshop.processing') : t('workshop.uninstall')}
+          confirmDisabled={uninstalling}
+        >
+          <Text size="small">{t('workshop.uninstallHint')}</Text>
+        </ConfirmDialog>
 
         {shouldShowGuide && !isMobile && (
           <SpotlightGuide targetSelector="[data-tour='workshop-sort-select']" guideId={WORKSHOP_SORT_GUIDE} onDone={handleCloseGuide} />

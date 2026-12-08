@@ -1,12 +1,26 @@
-use std::fs;
+use std::fs::{self, File, OpenOptions};
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
 pub fn path_to_string(path: PathBuf) -> String {
     path.to_string_lossy().into_owned()
+}
+
+/// 创建输出文件：自动建父目录、拒绝覆盖已有文件（图种打包/还原共用）。
+pub fn create_new_file(path: &Path) -> Result<File, String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建输出目录失败: {e}"))?;
+        }
+    }
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| format!("创建输出文件失败（{}）: {e}", path.display()))
 }
 
 pub fn current_timestamp() -> String {

@@ -11,7 +11,7 @@
 //! - 条目路径统一经 `safe_zip_path`，不允许 `..`、盘符、绝对路径。
 
 use std::collections::HashSet;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -25,6 +25,8 @@ use zip::write::SimpleFileOptions;
 use zip::{AesMode, CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::db::subscribe::safe_zip_path;
+use crate::fs_util::create_new_file;
+use super::err;
 
 /// 图种内层容器的固定密码。客户端离线解密必然要把密码编进二进制，
 /// 它只用于防“复制直链直接解压”的小白，不是服务端密钥。
@@ -76,10 +78,6 @@ pub struct PolyglotMeta {
 pub struct RestoreReport {
     pub entries: usize,
     pub bytes: u64,
-}
-
-fn err(context: &str, e: impl std::fmt::Display) -> String {
-    format!("{context}: {e}")
 }
 
 fn validate_name(raw: &str) -> Result<String, String> {
@@ -250,19 +248,6 @@ pub fn detect_container(path: &Path) -> Result<ContainerInfo, String> {
     })
 }
 
-fn create_new(path: &Path) -> Result<File, String> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| err("创建输出目录失败", e))?;
-        }
-    }
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|e| err(&format!("创建输出文件失败（{}）", path.display()), e))
-}
-
 fn replace_with_tmp(tmp: &Path, out: &Path) -> Result<(), String> {
     if out.exists() {
         let _ = fs::remove_file(tmp);
@@ -413,7 +398,7 @@ fn append_cover_to_inner(inner_path: &Path, out: &Path) -> Result<PolyglotMeta, 
         if info.offset != 0 {
             return Err("内层容器已经带封面，不能重复拼接".to_string());
         }
-        let mut out_file = create_new(&tmp)?;
+        let mut out_file = create_new_file(&tmp)?;
         out_file
             .write_all(COVER)
             .map_err(|e| err("写入封面失败", e))?;
@@ -482,7 +467,7 @@ fn write_zip_with_password_into(
     password: &str,
     tmp: &Path,
 ) -> Result<(), String> {
-    let file = create_new(tmp)?;
+    let file = create_new_file(tmp)?;
     let mut writer = ZipWriter::new(file);
     writer.set_comment(comment_with_name(original_name));
 
@@ -546,7 +531,7 @@ pub fn append_cover_to_zip(zip_path: &Path, out: &Path) -> Result<PolyglotMeta, 
 }
 
 fn append_cover_into(zip_path: &Path, out: &Path, tmp: &Path) -> Result<PolyglotMeta, String> {
-    let mut out_file = create_new(tmp)?;
+    let mut out_file = create_new_file(tmp)?;
     out_file
         .write_all(COVER)
         .map_err(|e| err("写入封面失败", e))?;
@@ -720,7 +705,7 @@ fn restore_7z_into(
         source
             .seek(SeekFrom::Start(info.offset))
             .map_err(|e| err("定位源包 7z 失败", e))?;
-        let mut inner = create_new(&inner_tmp)?;
+        let mut inner = create_new_file(&inner_tmp)?;
         std::io::copy(&mut source.take(info.inner_size), &mut inner)
             .map_err(|e| err("剥离封面失败", e))?;
         inner.flush().map_err(|e| err("刷新内层 7z 失败", e))?;
@@ -728,7 +713,7 @@ fn restore_7z_into(
 
         let mut reader = SevenZReader::open(&inner_tmp, Password::from(PASSWORD))
             .map_err(|e| map_7z_password_err("读取 7z 失败", e))?;
-        let mut writer = ZipWriter::new(create_new(tmp)?);
+        let mut writer = ZipWriter::new(create_new_file(tmp)?);
         let plain = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         let dir_options = SimpleFileOptions::default();
         let mut seen: HashSet<String> = HashSet::new();
@@ -800,7 +785,7 @@ fn restore_7z_into(
 fn restore_zip_into(src: &Path, out: &Path, tmp: &Path) -> Result<RestoreReport, String> {
     let mut archive = ZipArchive::new(File::open(src).map_err(|e| err("打开源包失败", e))?)
         .map_err(|e| err("读取源包失败", e))?;
-    let mut writer = ZipWriter::new(create_new(tmp)?);
+    let mut writer = ZipWriter::new(create_new_file(tmp)?);
     let plain = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     let dir_options = SimpleFileOptions::default();
     let mut seen: HashSet<String> = HashSet::new();

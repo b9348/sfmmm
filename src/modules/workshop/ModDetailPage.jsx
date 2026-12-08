@@ -31,6 +31,7 @@ import { upsertRatedModToCache, removeRatedModFromCache } from '../../services/r
 import CommentSection from './CommentSection'
 import BoostPanel from './BoostPanel'
 import { getDb, getGamePath } from '../../services/dbHelper'
+import { ConfirmDialog } from '../../components/common/ConfirmDialog'
 import { BackButton, CategoryBadge, FloatingActions, UserLink, OfflineCacheNotice, GameVersionBanner } from '../../components'
 import { NoticeBar } from '../../components/common/NoticeBar'
 import { BOTTOM_TOASTER_ID, showBottomToast } from '../../components/common/bottomToast'
@@ -1371,24 +1372,16 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         </DialogSurface>
       </Dialog>
 
-      <Dialog open={confirmUninstall} onOpenChange={(_, { open }) => !open && setConfirmUninstall(false)}>
-        <DialogSurface>
-          <DialogBody>
-            <DialogTitle>{t('workshop.confirmUninstall')}</DialogTitle>
-            <DialogContent>
-              <Text size="small">{t('workshop.uninstallHint')}</Text>
-            </DialogContent>
-            <DialogActions>
-              <DialogTrigger disableButtonEnhancement>
-                <Button size="small" appearance="subtle">{t('workshop.cancel')}</Button>
-              </DialogTrigger>
-              <Button size="small" appearance="primary" onClick={handleUninstall} disabled={uninstalling}>
-                {uninstalling ? t('workshop.processing') : t('workshop.uninstall')}
-              </Button>
-            </DialogActions>
-          </DialogBody>
-        </DialogSurface>
-      </Dialog>
+      <ConfirmDialog
+        open={confirmUninstall}
+        onClose={() => setConfirmUninstall(false)}
+        title={t('workshop.confirmUninstall')}
+        onConfirm={handleUninstall}
+        confirmText={uninstalling ? t('workshop.processing') : t('workshop.uninstall')}
+        confirmDisabled={uninstalling}
+      >
+        <Text size="small">{t('workshop.uninstallHint')}</Text>
+      </ConfirmDialog>
 
       <FloatingActions peek={!isNarrow} collapsed={chromeCollapsed} items={[
         { key: 'back', icon: <ArrowLeft24Regular />, onClick: onBack },

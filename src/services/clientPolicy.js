@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import APP_VERSION from '../version'
+import { compareSemver } from '../utils/version'
 
 const POLICY_CACHE_KEY = 'sfmmm.clientPolicy.v1'
 
@@ -25,15 +26,9 @@ function writeStoredPolicy(policy) {
 let cache = readStoredPolicy()
 let inflight = null
 
+// 客户端策略沿用旧口径：只比较前三段版本号
 export function compareVersion(a, b) {
-  const pa = String(a || '').split('.').map((x) => parseInt(x, 10) || 0)
-  const pb = String(b || '').split('.').map((x) => parseInt(x, 10) || 0)
-  for (let i = 0; i < 3; i++) {
-    const da = pa[i] || 0
-    const db = pb[i] || 0
-    if (da !== db) return da > db ? 1 : -1
-  }
-  return 0
+  return compareSemver(a, b, 3)
 }
 
 /** 同步读取上次成功策略；首次打开编辑器可立即显示横幅，不必等网络。 */

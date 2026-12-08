@@ -15,6 +15,7 @@ import {
 } from '../../../services/workshopApi'
 import { useUserNav } from '../../../contexts/useUserNav'
 import { localizeError } from '../../../utils/localizeError'
+import { formatBytes } from '../../../utils/formatSpeed'
 import { LANG_LABELS } from '../../../i18n/languages'
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog'
 import { NoticeBar } from '../../../components/common/NoticeBar'
@@ -138,15 +139,6 @@ function wsKey(userId, modId, lang) {
 // 从本地源文件路径取文件名（跨 Windows / POSIX 分隔符）
 function fileBaseName(p) {
   return String(p || '').split(/[\\/]/).pop() || ''
-}
-
-function formatSize(bytes) {
-  // null 表示大小未知（草稿恢复/刚挑选的文件还没 stat），显示占位而不是误导性的 0 B
-  if (bytes == null) return '—'
-  if (!bytes) return '0 B'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
 // 列表增量渲染：单批渲染行数。筛选/语言变化时从头重置。
@@ -951,7 +943,7 @@ function PatchPanelBody({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                     <Badge appearance="outline">v{base.version}</Badge>
                     <Text className={styles.meta}>
-                      {t('workshop.patchFileCount', { count: entries.length })} · {formatSize(base.file_size)}
+                      {t('workshop.patchFileCount', { count: entries.length })} · {formatBytes(base.file_size, { unknown: '—' })}
                     </Text>
                     {stagedCount > 0 && (
                       <Badge appearance="tint" color="brand" size="large">
@@ -1209,7 +1201,7 @@ function PatchPanelBody({
                               {!st && !isMissing && !removed && (
                                 <Badge appearance="outline">{t('workshop.patchRowUnchanged')}</Badge>
                               )}
-                              <Text className={styles.meta}>{formatSize(st ? st.size : entry.size)}</Text>
+                              <Text className={styles.meta}>{formatBytes(st ? st.size : entry.size, { unknown: '—' })}</Text>
                             </div>
                             {/* 替换来源不再挤在行右侧，下沉到文件名下方并弱化 */}
                             {st && !removed && (
@@ -1274,7 +1266,7 @@ function PatchPanelBody({
                       <Text block>
                         {t('workshop.patchBuiltSummary', {
                           count: entries.filter(e => !excluded.has(e.path)).length,
-                          size: formatSize(built.file_size),
+                          size: formatBytes(built.file_size, { unknown: '—' }),
                           replaced: built.replaced,
                           added: built.added || 0,
                         })}

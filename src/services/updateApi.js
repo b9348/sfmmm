@@ -5,6 +5,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { setConfig } from './dbHelper'
 import { cdnUrl } from './cdnApi'
+import { compareSemver } from '../utils/version'
 
 // 版本清单固定 URL（图床公开文件，CI 发版时删旧传新维护；无需认证）
 // 构建时通过环境变量注入，例如：VITE_LATEST_URL=https://cdn.example.com/file/sfm/installer/latest.json
@@ -22,16 +23,7 @@ export const GITHUB_RELEASES_URL = GH_REPO_SLUG
   : ''
 
 export function compareVersions(a, b) {
-  const cleanA = a.replace(/^v/i, '')
-  const cleanB = b.replace(/^v/i, '')
-  const partsA = cleanA.split('.').map(Number)
-  const partsB = cleanB.split('.').map(Number)
-  for (let i = 0; i < Math.max(partsA.length, partsB.length); i++) {
-    const va = partsA[i] || 0
-    const vb = partsB[i] || 0
-    if (va !== vb) return va - vb
-  }
-  return 0
+  return compareSemver(a, b)
 }
 
 /**

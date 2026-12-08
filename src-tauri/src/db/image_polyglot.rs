@@ -4,11 +4,14 @@
 //! `real_offset/real_len`，按 Range 从真实图片起点读真图。
 //! 旧普通图片没有 APP15 标记，代理原样透传。
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
+
+use crate::fs_util::create_new_file;
+use super::err;
 
 /// 图片外层封面与 mod 包共用同一张图；偏移稳定、体积小。
 pub const COVER: &[u8] = include_bytes!("../../assets/polyglot_cover.jpg");
@@ -34,23 +37,6 @@ impl ImageInfo {
     pub fn end(&self) -> u64 {
         self.real_offset.saturating_add(self.real_len)
     }
-}
-
-fn err(context: &str, e: impl std::fmt::Display) -> String {
-    format!("{context}: {e}")
-}
-
-fn create_new(path: &Path) -> Result<File, String> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| err("创建输出目录失败", e))?;
-        }
-    }
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|e| err(&format!("创建输出文件失败（{}）", path.display()), e))
 }
 
 fn jpeg_segment_len(bytes: &[u8], pos: usize) -> Result<usize, String> {
@@ -133,7 +119,7 @@ pub fn build_image_polyglot(true_image: &Path, out: &Path) -> Result<ImageInfo, 
     out_bytes.extend_from_slice(&COVER[insert_at..]);
     out_bytes.extend_from_slice(&true_bytes);
 
-    let file = create_new(out)?;
+    let file = create_new_file(out)?;
     let mut file = file;
     file.write_all(&out_bytes)
         .map_err(|e| err("写入图片图种失败", e))?;
@@ -276,6 +262,7 @@ pub fn detect_mime(bytes: &[u8]) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(

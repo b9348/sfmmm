@@ -31,6 +31,7 @@ import {
   Dismiss24Regular,
 } from '@fluentui/react-icons'
 import { ConfirmDialog } from '../../components/common/ConfirmDialog'
+import { formatBytes } from '../../utils/formatSpeed'
 
 const useStyles = makeStyles({
   root: {
@@ -89,13 +90,6 @@ const useStyles = makeStyles({
     textAlign: 'center',
   },
 })
-
-// 格式化文件大小：B / KB / MB
-function formatSize(bytes) {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
-}
 
 // 类型徽章文案与配色（kind: save=存档 / settings=设置 / backup=备份）
 const KIND_META = {
@@ -325,7 +319,7 @@ export function SaveManagement() {
                     <TableCell>
                       <Badge color={meta.color} appearance="filled">{t(meta.labelKey)}</Badge>
                     </TableCell>
-                    <TableCell><Text size="small">{formatSize(file.size)}</Text></TableCell>
+                    <TableCell><Text size="small">{formatBytes(file.size)}</Text></TableCell>
                     <TableCell><Text size="small">{file.modified}</Text></TableCell>
                     <TableCell>
                       <div className={styles.actionCell}>

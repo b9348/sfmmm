@@ -40,6 +40,14 @@ export async function setConfig(key, value) {
   )
 }
 
+/** 批量删除配置键；空列表直接返回，避免拼出非法 SQL。 */
+export async function deleteConfigs(keys) {
+  if (!keys.length) return
+  const db = await getDb()
+  const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ')
+  await db.execute('DELETE FROM config WHERE `key` IN (' + placeholders + ')', keys)
+}
+
 export async function getGamePath() {
   const path = await getConfig('game_path')
   return path || ''

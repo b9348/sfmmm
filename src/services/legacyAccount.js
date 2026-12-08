@@ -8,7 +8,7 @@
  * 静音标记存在 config 表：`legacy_accounts_notice_muted`。
  */
 import { invoke } from '@tauri-apps/api/core'
-import { getDb, getConfig, setConfig } from './dbHelper'
+import { getDb, getConfig, getConfigs, setConfig } from './dbHelper'
 import { dbCall } from './dbCall'
 
 const MUTE_KEY = 'legacy_accounts_notice_muted'
@@ -160,13 +160,7 @@ export async function detectLegacyAccounts() {
   try {
     const hasSession = await invoke('db_has_session')
     if (!hasSession) {
-      const db = await getDb()
-      const rows = await db.select(
-        'SELECT `key`, value FROM config WHERE `key` IN ($1, $2, $3, $4)',
-        LEGACY_CONFIG_KEYS,
-      )
-      const map = {}
-      rows.forEach((r) => { map[r.key] = r.value })
+      const map = await getConfigs(LEGACY_CONFIG_KEYS)
       const userId = Number(map.cloud_user_id)
       if (Number.isSafeInteger(userId) && userId > 0 && map.cloud_username && !seen.has(userId)) {
         accounts.unshift({

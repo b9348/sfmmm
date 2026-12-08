@@ -3,6 +3,7 @@ pub mod cli;
 mod commands;
 pub mod cli_support;
 pub mod db;
+mod env_util;
 #[cfg(windows)]
 mod f95;
 mod fs_util;

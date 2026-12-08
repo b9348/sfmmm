@@ -8,8 +8,10 @@ export function formatSpeed(bytesPerSec) {
 }
 
 // 文件大小格式化：B / KB / MB / GB
-// 用于下载进度显示"已下载 X / 总大小 Y"（BepInEx 前置、订阅、更新等）。
-export function formatBytes(bytes) {
+// 统一用于下载进度、文件列表、存档管理、补丁面板，避免各处小数位/单位不一致。
+// unknown：null/undefined 时的占位文案（大小未知的场景传 '—'，避免误导成 0 B）。
+export function formatBytes(bytes, { unknown = '0 B' } = {}) {
+  if (bytes == null) return unknown
   if (!bytes || bytes <= 0) return '0 B'
   if (bytes >= 1024 * 1024 * 1024) return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB'
   if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MB'
