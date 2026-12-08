@@ -21,10 +21,6 @@
   flex-direction: row;
 }
 
-.winnv-shell.is-top {
-  flex-direction: column;
-}
-
 .winnv-shell.is-overlay-left {
   position: relative;
 }
@@ -160,11 +156,6 @@
   border-left: 1px solid var(--winnv-card-stroke, rgba(0, 0, 0, 0.06));
 }
 
-.winnv-shell.is-top > .winnv-content {
-  border-top: 1px solid var(--winnv-card-stroke, rgba(0, 0, 0, 0.06));
-  border-radius: 0;
-}
-
 .winnv-content-inner {
   box-sizing: border-box;
   width: 100%;
@@ -173,37 +164,6 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-}
-
-/* ---------- 顶部栏（Top 模式） ---------- */
-.winnv-top-bar {
-  position: relative;
-  box-sizing: border-box;
-  width: calc(100% - 8px);
-  height: 48px;
-  margin: 0 4px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.winnv-top-pane-title {
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--winnv-text-primary, rgba(0, 0, 0, 0.89));
-  padding: 0 8px;
-  white-space: nowrap;
-}
-
-.winnv-top-menu {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
 }
 
 /* ---------- 返回 / 汉堡按钮 ---------- */

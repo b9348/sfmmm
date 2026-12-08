@@ -18,8 +18,9 @@ use serde_json::Value;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+use crate::db::hash::merge_file_hashes;
 use crate::db::{
-    added_entry_target, collect_manifest_paths, hash_archive, merge_file_hashes,
+    added_entry_target, collect_manifest_paths, hash_archive,
     resolve_manifest, safe_zip_path, sha256_file, WorkspaceMeta,
 };
 

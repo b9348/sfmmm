@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::fs_util::{current_timestamp, path_to_string, sha256_hex_file};
+use crate::fs_util::{current_timestamp, path_to_string};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -318,33 +318,6 @@ fn missing_bepinex_core_files(game_path: &PathBuf) -> Vec<String> {
         .filter(|relative_path| !game_path.join(relative_path).is_file())
         .map(|relative_path| (*relative_path).to_string())
         .collect()
-}
-
-/// 官方最新版（v1.1.3）游戏主程序的 SHA-256，本地游戏版本校验基准。
-const OFFICIAL_GAME_EXE_SHA256: &str =
-    "01d0b5f4b7a727432b23fd556753ecf543bd612698dd7a1cdd5687875b4de300";
-/// 游戏主程序文件名（版本校验对象）。
-const GAME_EXE_NAME: &str = "SecretFlasherManaka.exe";
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GameVersionCheckResult {
-    /// 游戏目录下是否存在主程序
-    exe_exists: bool,
-    /// 主程序 hash 是否与官方最新版一致
-    hash_matches: bool,
-}
-
-/// 校验所选游戏目录的主程序 SHA-256 是否与官方最新版（v1.1.3）一致。
-/// 主程序缺失时返回 exe_exists=false（不视为错误，前端据此跳过版本提示）。
-#[tauri::command]
-pub fn check_game_version(game_path: String) -> Result<GameVersionCheckResult, String> {
-    let exe_path = PathBuf::from(game_path).join(GAME_EXE_NAME);
-    if !exe_path.is_file() {
-        return Ok(GameVersionCheckResult { exe_exists: false, hash_matches: false });
-    }
-    let hash = sha256_hex_file(&exe_path)?;
-    Ok(GameVersionCheckResult { exe_exists: true, hash_matches: hash == OFFICIAL_GAME_EXE_SHA256 })
 }
 
 #[tauri::command]

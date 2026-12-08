@@ -239,36 +239,9 @@ pub fn base_url() -> String {
     PROXY_BASE.get().cloned().unwrap_or_default()
 }
 
-/// 只对白名单图床 URL 生成代理地址；其它 URL 原样返回。
-pub fn proxy_url(raw: &str) -> String {
-    if raw.trim().is_empty() {
-        return raw.to_string();
-    }
-    let Some(base) = PROXY_BASE.get() else {
-        return raw.to_string();
-    };
-    if raw.starts_with(base.as_str()) {
-        return raw.to_string();
-    }
-    if validate_remote(raw).is_err() {
-        return raw.to_string();
-    }
-    let Ok(mut out) = reqwest::Url::parse(base) else {
-        return raw.to_string();
-    };
-    out.set_path("/image");
-    out.query_pairs_mut().append_pair("u", raw);
-    out.to_string()
-}
-
 #[tauri::command(rename_all = "snake_case")]
 pub fn image_proxy_base() -> String {
     base_url()
-}
-
-#[tauri::command(rename_all = "snake_case")]
-pub fn image_proxy_url(url: String) -> String {
-    proxy_url(&url)
 }
 
 #[derive(Debug, Deserialize)]
@@ -709,18 +682,6 @@ mod tests {
                 "API origin 未进入图片代理白名单: {base}"
             );
         }
-    }
-
-    #[test]
-    fn proxy_url_keeps_foreign_urls_untouched() {
-        let old = "https://evil.example/x.jpg";
-        assert_eq!(proxy_url(old), old);
-    }
-
-    #[test]
-    fn proxy_url_encodes_query() {
-        // 测试环境没有启动代理时 base 为空，函数应原样返回；这里只验证不 panic。
-        let _ = proxy_url("http://127.0.0.1:1/x.jpg?a=b");
     }
 
     #[test]

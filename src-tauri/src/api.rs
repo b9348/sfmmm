@@ -629,19 +629,6 @@ pub async fn client_policy() -> Result<Value, String> {
         .map_err(|e| db_err(DbErrorKind::Network, format!("客户端策略响应格式异常: {e}")))
 }
 
-pub async fn health() -> Result<Value, String> {
-    let url = format!("{}/health", require_base().await?);
-    let resp = http().get(url).send().await.map_err(|e| {
-        db_err(
-            DbErrorKind::Network,
-            format!("无法连接云服务（{}）", describe_reqwest_err(&e)),
-        )
-    })?;
-    resp.json::<Value>()
-        .await
-        .map_err(|e| db_err(DbErrorKind::Network, format!("健康检查响应异常: {e}")))
-}
-
 /// 上传进度回调类型。
 pub type UploadProgressFn = std::sync::Arc<dyn Fn(u64, u64) + Send + Sync + 'static>;
 

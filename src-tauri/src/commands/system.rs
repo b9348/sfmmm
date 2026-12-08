@@ -1,12 +1,4 @@
-use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
-
-use futures_util::StreamExt;
-use serde::Serialize;
-use tauri::ipc::Channel;
-
-use crate::fs_util::current_timestamp;
 
 #[tauri::command(rename_all = "snake_case")]
 pub fn open_folder(path: String, selected_items: Option<Vec<String>>) -> Result<(), String> {
@@ -347,76 +339,6 @@ fn short_ascii_path(p: &std::path::Path) -> Option<std::path::PathBuf> {
         }
         Some(std::path::PathBuf::from(OsString::from_wide(&buf)))
     }
-}
-
-#[derive(Clone, Serialize)]
-pub struct DownloadProgress {
-    percent: u32,
-    stage: String,
-}
-
-#[tauri::command]
-pub async fn download_and_extract_7z(
-    url: String,
-    target_dir: String,
-    on_progress: Channel<DownloadProgress>,
-) -> Result<(), String> {
-    let target_path = PathBuf::from(&target_dir);
-    if !target_path.is_dir() {
-        return Err("目标目录不存在".into());
-    }
-
-    let _ = on_progress.send(DownloadProgress {
-        percent: 0,
-        stage: "downloading".into(),
-    });
-
-    // 图床域名的 URL 按当前生效线路改写（加速/原始）
-    let url = crate::db::cdn::rewrite_url(&url);
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(300))
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let response = client.get(&url).send().await.map_err(|e| format!("下载失败: {}", e))?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("下载失败，HTTP {}", status));
-    }
-
-    let total = response.content_length().unwrap_or(0);
-    let temp_path = std::env::temp_dir().join(format!("bepinex_download_{}.7z", current_timestamp()));
-    let mut file = fs::File::create(&temp_path).map_err(|e| format!("创建临时文件失败: {}", e))?;
-    let mut stream = response.bytes_stream();
-    let mut downloaded = 0u64;
-
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| format!("下载失败: {}", e))?;
-        file.write_all(&chunk).map_err(|e| format!("写入临时文件失败: {}", e))?;
-        downloaded += chunk.len() as u64;
-        if total > 0 {
-            let percent = (downloaded * 100 / total) as u32;
-            let _ = on_progress.send(DownloadProgress {
-                percent,
-                stage: "downloading".into(),
-            });
-        }
-    }
-
-    let _ = on_progress.send(DownloadProgress {
-        percent: 100,
-        stage: "extracting".into(),
-    });
-
-    crate::db::sevenz::extract_safely(&temp_path, &target_path)?;
-
-    let _ = fs::remove_file(&temp_path);
-    let _ = on_progress.send(DownloadProgress {
-        percent: 100,
-        stage: "done".into(),
-    });
-
-    Ok(())
 }
 
 #[tauri::command]

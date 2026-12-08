@@ -1,3 +1,3 @@
 // 应用版本号 — CI 自动更新此文件
-const APP_VERSION = '1.2.35'
+const APP_VERSION = '1.2.36'
 export default APP_VERSION

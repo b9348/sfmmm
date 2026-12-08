@@ -122,7 +122,6 @@ export function WinNavigationView({
     () => resolveDisplayMode(displayMode, containerWidth, expandedThreshold, compactThreshold),
     [displayMode, containerWidth, expandedThreshold, compactThreshold]
   )
-  const isTopNav = resolvedMode === 'Top'
   const isLeftMinimal = resolvedMode === 'LeftMinimal'
   const isLeftCompact = resolvedMode === 'LeftCompact'
   const isOverlay = isLeftMinimal || isLeftCompact
@@ -455,74 +454,60 @@ export function WinNavigationView({
           onClick={closePane}
         />
       )}
-      {isTopNav ? (
-        <nav className="winnv-top-bar">
-          {isBackButtonVisible && (
-            <button className="winnv-back-button" disabled={!isBackEnabled} onClick={onBackRequested} aria-label="返回">
-              <span className="winnv-icon">{builtinIcons.back}</span>
+      <nav
+        className={`winnv-left-panel ${isCompact ? 'is-compact is-closed-compact' : ''} ${isLeftMinimal ? 'is-minimal' : ''} ${isBackButtonVisible ? 'has-back-button' : ''}`}
+      >
+        {isBackButtonVisible && (
+          <button className="winnv-back-button" disabled={!isBackEnabled} onClick={onBackRequested} aria-label="返回" title="返回">
+            <span className="winnv-icon">{builtinIcons.back}</span>
+          </button>
+        )}
+        {/* 窄屏收起态不再渲染浮空汉堡：触发按钮由页面自己的 <NarrowMenuButton />
+            放进顶部那一行（和页签并排），这里保留的是抽屉展开后自带的收起按钮 */}
+        {!(isLeftMinimal && isCompact) && (
+          <div className="winnv-pane-command-row">
+            <button className={`winnv-hamburger ${paneTitle && showTitle ? 'has-pane-title' : ''}`} onClick={togglePane} aria-label={paneOpen ? '收起导航' : '展开导航'} title={paneOpen ? '收起导航' : '展开导航'}>
+              <span className="winnv-icon">{builtinIcons.hamburger}</span>
+              {paneTitle && showTitle && <span className="winnv-pane-title">{paneTitle}</span>}
             </button>
-          )}
-          {paneTitle && <span className="winnv-top-pane-title">{paneTitle}</span>}
-          <div className="winnv-menu winnv-top-menu">
-            {normalizedMenu.map((item) => renderMenuItem(item))}
           </div>
-        </nav>
-      ) : (
-        <nav
-          className={`winnv-left-panel ${isCompact ? 'is-compact is-closed-compact' : ''} ${isLeftMinimal ? 'is-minimal' : ''} ${isBackButtonVisible ? 'has-back-button' : ''}`}
-        >
-          {isBackButtonVisible && (
-            <button className="winnv-back-button" disabled={!isBackEnabled} onClick={onBackRequested} aria-label="返回" title="返回">
-              <span className="winnv-icon">{builtinIcons.back}</span>
-            </button>
-          )}
-          {/* 窄屏收起态不再渲染浮空汉堡：触发按钮由页面自己的 <NarrowMenuButton />
-              放进顶部那一行（和页签并排），这里保留的是抽屉展开后自带的收起按钮 */}
-          {!(isLeftMinimal && isCompact) && (
-            <div className="winnv-pane-command-row">
-              <button className={`winnv-hamburger ${paneTitle && showTitle ? 'has-pane-title' : ''}`} onClick={togglePane} aria-label={paneOpen ? '收起导航' : '展开导航'} title={paneOpen ? '收起导航' : '展开导航'}>
-                <span className="winnv-icon">{builtinIcons.hamburger}</span>
-                {paneTitle && showTitle && <span className="winnv-pane-title">{paneTitle}</span>}
-              </button>
+        )}
+        <div className="winnv-pane-surface" aria-hidden={isLeftMinimal && isCompact ? 'true' : undefined}>
+          <div className="winnv-indicator-track">
+              <div
+                className={`winnv-indicator ${indicatorFollowing ? 'is-following' : ''}`}
+                ref={indicatorRef}
+                style={{ top: indicatorTop !== null ? `${indicatorTop}px` : undefined, opacity: indicatorTop !== null ? 1 : 0 }}
+              />
             </div>
-          )}
-          <div className="winnv-pane-surface" aria-hidden={isLeftMinimal && isCompact ? 'true' : undefined}>
-            <div className="winnv-indicator-track">
+            {paneHeader && <div className="winnv-pane-header">{paneHeader}</div>}
+            <div className="winnv-menu" ref={menuScrollRef}>
+              {normalizedMenu.map((item) => renderMenuItem(item))}
+            </div>
+            <div className="winnv-footer">
+              {footerLeading}
+              {normalizedFooter.map((item) => renderMenuItem(item))}
+              {isSettingsVisible && (
                 <div
-                  className={`winnv-indicator ${indicatorFollowing ? 'is-following' : ''}`}
-                  ref={indicatorRef}
-                  style={{ top: indicatorTop !== null ? `${indicatorTop}px` : undefined, opacity: indicatorTop !== null ? 1 : 0 }}
-                />
-              </div>
-              {paneHeader && <div className="winnv-pane-header">{paneHeader}</div>}
-              <div className="winnv-menu" ref={menuScrollRef}>
-                {normalizedMenu.map((item) => renderMenuItem(item))}
-              </div>
-              <div className="winnv-footer">
-                {footerLeading}
-                {normalizedFooter.map((item) => renderMenuItem(item))}
-                {isSettingsVisible && (
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    className={`winnv-item winnv-settings-item ${currentValue === 'settings' ? 'is-selected' : ''}`}
-                    title={isCompact ? settingsLabel : undefined}
-                    onClick={handleSettingsClick}
-                    onMouseDown={onGearDown}
-                    onMouseUp={onGearUpOrLeave}
-                    onMouseLeave={onGearUpOrLeave}
-                    ref={(el) => { itemRefs.current.settings = el }}
-                  >
-                    <span className={`winnv-icon winnv-icon-node winnv-settings-glyph animated-icon-gear ${gearClass}`} onAnimationEnd={onGearAnimEnd}>{builtinIcons.settings}</span>
-                    <span className="winnv-label">{settingsLabel}</span>
-                  </div>
-                )}
-                {/* 版本号置于最底部 */}
-                {paneFooter && <div className="winnv-pane-footer">{paneFooter}</div>}
-              </div>
-          </div>
-        </nav>
-      )}
+                  role="button"
+                  tabIndex={0}
+                  className={`winnv-item winnv-settings-item ${currentValue === 'settings' ? 'is-selected' : ''}`}
+                  title={isCompact ? settingsLabel : undefined}
+                  onClick={handleSettingsClick}
+                  onMouseDown={onGearDown}
+                  onMouseUp={onGearUpOrLeave}
+                  onMouseLeave={onGearUpOrLeave}
+                  ref={(el) => { itemRefs.current.settings = el }}
+                >
+                  <span className={`winnv-icon winnv-icon-node winnv-settings-glyph animated-icon-gear ${gearClass}`} onAnimationEnd={onGearAnimEnd}>{builtinIcons.settings}</span>
+                  <span className="winnv-label">{settingsLabel}</span>
+                </div>
+              )}
+              {/* 版本号置于最底部 */}
+              {paneFooter && <div className="winnv-pane-footer">{paneFooter}</div>}
+            </div>
+        </div>
+      </nav>
       <main className="winnv-content">
         {header && <div className="winnv-page-header">{header}</div>}
         <div className="winnv-content-inner">{children}</div>

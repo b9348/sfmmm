@@ -28,7 +28,6 @@ pub use bepinex::*;
 pub use cdn::*;
 pub use download::*;
 pub use gh::*;
-pub use hash::*;
 pub use image::*;
 pub use installer::*;
 pub use lanzou::*;
@@ -526,18 +525,11 @@ rpc_command!(db_delete_imgbed_file { file_url: String });
 
 // 版本
 rpc_command!(db_check_updates { installed: Vec<serde_json::Value> });
-rpc_command!(db_get_version {});
 
 // 云端逐文件指纹
 rpc_command!(db_get_mod_file_hashes {
     mod_key: String,
     lang_code: String,
-});
-rpc_command!(db_set_mod_file_hashes {
-    mod_key: String,
-    lang_code: String,
-    file_hashes: String,
-    expected_file_hash: Option<String>,
 });
 
 // ── 本地诊断命令（保留旧前端接口，语义改为云 API 状态）────────
@@ -586,12 +578,6 @@ pub async fn db_pool_status() -> Result<PoolStatus, String> {
         idle_timeout_secs: 0,
         server_now_ms: unix_ms(),
     })
-}
-
-/// 服务端架构下不再暴露单机 MySQL 连接统计；改为返回云服务健康快照。
-#[tauri::command]
-pub async fn db_conn_stats() -> Result<serde_json::Value, String> {
-    crate::api::health().await
 }
 
 /// 线路状态（旧 UI 兼容）：桌面端不再直连云库，固定为「直连云服务」。
