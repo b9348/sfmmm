@@ -1,11 +1,12 @@
 //! 图片图种本地代理。
 //!
-//! WebView 只访问 `http://127.0.0.1:<port>/image?u=<远端图床 URL>`：
+//! WebView 只访问 `http://127.0.0.1:<port>/image?u=<远端文件 URL>`：
 //! - 代理先取远端前 64KB，读 APP15 标记；
 //! - 有标记就按 Range 只取真实图片并流式回给 WebView；
 //! - 没标记（旧普通图）就原样透传远端内容。
 //!
-//! 代理只允许配置里的图床线路域名，避免变成任意 URL 的 SSRF 入口。
+//! 代理只允许配置里的图床线路域名与云 API 线路域名（新版文件先由 API 域名
+//! 返回，再由服务端 307 到 R2 图床），避免变成任意 URL 的 SSRF 入口。
 
 use std::net::TcpListener;
 use std::sync::OnceLock;
@@ -17,41 +18,118 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::Router;
+use futures_util::StreamExt;
 use serde::Deserialize;
 
 use crate::db::cdn;
-use crate::db::image_polyglot::{parse_image_header, ImageInfo, COVER};
+use crate::db::image_polyglot::{parse_image_header, ImageInfo, COVER, MAGIC};
 
 const PREFIX_BYTES: u64 = 64 * 1024;
-const REMOTE_TIMEOUT: Duration = Duration::from_secs(30);
+/// 建连超时：只负责“连不上”，不负责传输。
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// 头部/64KB 前缀请求的整请求上限；防止远端只连不回。
+const META_TIMEOUT: Duration = Duration::from_secs(30);
+/// 真实图片流 / 完整回退的单块停滞上限；大图慢网只要仍在出数据就不会被掐断。
+const STALL_TIMEOUT: Duration = Duration::from_secs(20);
 
 static PROXY_BASE: OnceLock<String> = OnceLock::new();
+/// 取头部与 64KB 前缀：允许整请求 30s 上限。
 static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+/// 真实图片流：不设整请求总超时，避免大图/慢网被 30s 硬掐；由 STALL_TIMEOUT 兜底。
+static STREAM_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
 fn client() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(REMOTE_TIMEOUT)
-            // 图床域名重定向不在预期内；禁止跟随，避免代理被跳转到非白名单主机。
-            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(META_TIMEOUT)
+            // 新版 `/api/user/files/` 会 307 到 R2 图床；只跟随目标仍在白名单内的
+            // 跳转，非白名单地址保持不跟随，避免代理被跳到任意主机。
+            .redirect(redirect_policy())
             .user_agent(crate::db::user_agent())
             .build()
             .expect("创建图片代理 HTTP 客户端失败")
     })
 }
 
-fn host_allowed(host: &str) -> bool {
-    let host = host.trim().to_ascii_lowercase();
-    if cfg!(test) && (host == "127.0.0.1" || host == "localhost") {
+/// 真实图片流用的 client：不设整请求 timeout，由 `stall_guard` / `read_body_with_stall`
+/// 按块检查；否则 20MB 图在慢网下会被 30s 总超时直接掐掉。
+fn stream_client() -> &'static reqwest::Client {
+    STREAM_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .redirect(redirect_policy())
+            .user_agent(crate::db::user_agent())
+            .build()
+            .expect("创建图片流 HTTP 客户端失败")
+    })
+}
+
+/// 最多跟随 5 跳；每一跳都重新走 `validate_remote` 的 scheme / 凭据 / 域名检查。
+fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            attempt.stop()
+        } else if validate_remote(attempt.url().as_str()).is_ok() {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    })
+}
+
+/// 图片实际可能落在两类域名：
+/// - 图床线路（历史图片与 R2 对象的直接域名）；
+/// - 云 API 线路（新版上传返回 `PUBLIC_BASE_URL/api/user/files/...`，
+///   请求时再由服务端 307 到图床）。
+fn allowed_bases() -> Vec<String> {
+    let mut out = crate::api::configured_bases();
+    for base in cdn::configured_lines() {
+        crate::env_util::push_unique(&mut out, base);
+    }
+    out
+}
+
+fn origin_allowed_in(url: &reqwest::Url, bases: &[String]) -> bool {
+    bases.iter().any(|base| {
+        let Ok(base) = reqwest::Url::parse(base) else {
+            return false;
+        };
+        base.scheme().eq_ignore_ascii_case(url.scheme())
+            && base.port_or_known_default() == url.port_or_known_default()
+            && base
+                .host_str()
+                .map(|h| h.eq_ignore_ascii_case(url.host_str().unwrap_or("")))
+                .unwrap_or(false)
+    })
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("127.0.0.1")
+        || host.eq_ignore_ascii_case("localhost")
+        || host == "[::1]"
+        || host == "::1"
+}
+
+fn host_allowed(url: &reqwest::Url) -> bool {
+    let host = url.host_str().unwrap_or("");
+    if cfg!(test) && is_loopback_host(host) {
         return true;
     }
-    cdn::configured_lines().iter().any(|base| {
-        reqwest::Url::parse(base)
-            .ok()
-            .and_then(|u| u.host_str().map(|h| h.eq_ignore_ascii_case(&host)))
-            .unwrap_or(false)
-    })
+    origin_allowed_in(url, &allowed_bases())
+}
+
+fn path_allowed_in(url: &reqwest::Url, api_bases: &[String]) -> bool {
+    // 只对 API 域名限制路径；图床域名只提供 /file/...，不额外限制。
+    if origin_allowed_in(url, api_bases) {
+        url.path().starts_with("/api/user/files/")
+    } else {
+        true
+    }
+}
+
+fn path_allowed(url: &reqwest::Url) -> bool {
+    path_allowed_in(url, &crate::api::configured_bases())
 }
 
 fn validate_remote(raw: &str) -> Result<reqwest::Url, String> {
@@ -65,8 +143,15 @@ fn validate_remote(raw: &str) -> Result<reqwest::Url, String> {
     let host = url
         .host_str()
         .ok_or_else(|| "图片 URL 缺少主机名".to_string())?;
-    if !host_allowed(host) {
+    // 生产环境不再维护 http 图床；本地回环开发/测试可继续用 http。
+    if url.scheme().eq_ignore_ascii_case("http") && !is_loopback_host(host) {
+        return Err("图片 URL 只允许 https（本地回环除外）".into());
+    }
+    if !host_allowed(&url) {
         return Err(format!("图片代理拒绝非图床域名: {host}"));
+    }
+    if !path_allowed(&url) {
+        return Err(format!("图片代理拒绝非文件路径: {}", url.path()));
     }
     Ok(url)
 }
@@ -268,7 +353,7 @@ fn bytes_response(bytes: Bytes, mime: &str, range: Option<ClientRange>) -> Respo
 }
 
 fn stream_response(
-    body: impl futures_util::Stream<Item = Result<Bytes, reqwest::Error>> + Send + 'static,
+    body: impl futures_util::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static,
     mime: &str,
     len: u64,
     range: Option<ClientRange>,
@@ -326,18 +411,68 @@ fn content_range_total(headers: &HeaderMap) -> Option<u64> {
 }
 
 async fn fetch_full(url: &reqwest::Url) -> Result<(reqwest::StatusCode, HeaderMap, Bytes), String> {
-    let resp = client()
-        .get(url.clone())
-        .send()
-        .await
-        .map_err(|e| format!("请求远端图片失败: {e}"))?;
+    let resp = match tokio::time::timeout(META_TIMEOUT, stream_client().get(url.clone()).send()).await
+    {
+        Ok(Ok(resp)) => resp,
+        Ok(Err(e)) => return Err(format!("请求远端图片失败: {e}")),
+        Err(_) => {
+            return Err(format!(
+                "等待远端图片响应超时（{} 秒）",
+                META_TIMEOUT.as_secs()
+            ))
+        }
+    };
     let status = resp.status();
     let headers = resp.headers().clone();
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("读取远端图片失败: {e}"))?;
+    let bytes = read_body_with_stall(resp).await?;
     Ok((status, headers, bytes))
+}
+
+/// 完整读取响应体，但每块之间受 `STALL_TIMEOUT` 约束；用于无法流式直出的回退路径。
+async fn read_body_with_stall(resp: reqwest::Response) -> Result<Bytes, String> {
+    let mut out = Vec::with_capacity(resp.content_length().unwrap_or(0) as usize);
+    let mut stream = resp.bytes_stream();
+    loop {
+        match tokio::time::timeout(STALL_TIMEOUT, stream.next()).await {
+            Ok(Some(Ok(chunk))) => out.extend_from_slice(&chunk),
+            Ok(Some(Err(e))) => return Err(format!("读取远端图片失败: {e}")),
+            Ok(None) => break,
+            Err(_) => {
+                return Err(format!(
+                    "图片流停滞：{} 秒内未收到数据",
+                    STALL_TIMEOUT.as_secs()
+                ))
+            }
+        }
+    }
+    Ok(Bytes::from(out))
+}
+
+/// 给真实图片流加逐块停滞保护。`Body::from_stream` 在收到该错误时会中断响应，
+/// WebView 侧表现为图片加载失败，而不是一直挂在“加载中”。
+fn stall_guard(
+    body: impl futures_util::Stream<Item = Result<Bytes, reqwest::Error>> + Send + 'static,
+) -> impl futures_util::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static {
+    futures_util::stream::unfold(Box::pin(body), |mut body| async move {
+        match tokio::time::timeout(STALL_TIMEOUT, body.next()).await {
+            Ok(Some(Ok(bytes))) => Some((Ok(bytes), body)),
+            Ok(Some(Err(e))) => Some((
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    e.to_string(),
+                )),
+                body,
+            )),
+            Ok(None) => None,
+            Err(_) => Some((
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("图片流停滞：{} 秒内未收到数据", STALL_TIMEOUT.as_secs()),
+                )),
+                body,
+            )),
+        }
+    })
 }
 
 fn from_full(
@@ -354,7 +489,23 @@ fn from_full(
     }
     let info = match parse_image_header(&bytes) {
         Ok(Some(info)) if info.end() <= bytes.len() as u64 => Some(info),
-        _ => None,
+        // 有 APP15 标记但真实图长度越界：说明图种被截断/上传损坏，
+        // 不能再把外层封面当普通图透传，否则用户只会看到“蔡徐坤”。
+        Ok(Some(_)) => {
+            return error_response(StatusCode::BAD_GATEWAY, "图片图种标记越界或文件不完整")
+        }
+        Err(e) => {
+            // 只有确实带 SFMMMIMG1 标记的图种解析失败才 502；普通旧 JPEG
+            // 的 APP 段不规范仍按旧行为透传，避免误伤存量图片。
+            if bytes.windows(MAGIC.len()).any(|window| window == MAGIC.as_slice()) {
+                return error_response(
+                    StatusCode::BAD_GATEWAY,
+                    &format!("图片图种解析失败: {e}"),
+                );
+            }
+            None
+        }
+        Ok(None) => None,
     };
     if let Some(info) = info {
         let start = info.real_offset as usize;
@@ -371,8 +522,12 @@ async fn proxy_image(Query(query): Query<ProxyQuery>, headers: HeaderMap) -> Res
         Ok(url) => url,
         Err(message) => {
             // 外域图片（用户在正文里贴的直链）不经过代理抓取，直接 302 回原地址；
-            // 只有配置里的图床域名才会被读取并剥封面。
-            if query.u.starts_with("http://") || query.u.starts_with("https://") {
+            // 白名单 origin 但路径/凭据等不合格时返回错误，避免退回直链后只看到封面。
+            let parsed = reqwest::Url::parse(&query.u).ok();
+            let trusted_origin = parsed.as_ref().is_some_and(host_allowed);
+            if !trusted_origin
+                && (query.u.starts_with("http://") || query.u.starts_with("https://"))
+            {
                 return Redirect::temporary(&query.u).into_response();
             }
             return error_response(StatusCode::BAD_REQUEST, &message);
@@ -452,23 +607,36 @@ async fn proxy_image(Query(query): Query<ProxyQuery>, headers: HeaderMap) -> Res
         info.real_offset + real_start,
         info.real_offset + real_end
     );
-    let resp = match client()
+    // 真实图片流不设整请求超时；只对“等响应头”和“块间停滞”设上限。
+    let send = stream_client()
         .get(url)
         .header(header::RANGE, range)
-        .send()
-        .await
-    {
-        Ok(resp) => resp,
-        Err(e) => return error_response(StatusCode::BAD_GATEWAY, &format!("请求真实图片失败: {e}")),
+        .send();
+    let resp = match tokio::time::timeout(META_TIMEOUT, send).await {
+        Ok(Ok(resp)) => resp,
+        Ok(Err(e)) => {
+            return error_response(StatusCode::BAD_GATEWAY, &format!("请求真实图片失败: {e}"))
+        }
+        Err(_) => {
+            return error_response(
+                StatusCode::BAD_GATEWAY,
+                &format!("等待真实图片响应超时（{} 秒）", META_TIMEOUT.as_secs()),
+            )
+        }
     };
     if resp.status() == reqwest::StatusCode::PARTIAL_CONTENT {
-        return stream_response(resp.bytes_stream(), info.mime, info.real_len, client_range);
+        return stream_response(
+            stall_guard(resp.bytes_stream()),
+            info.mime,
+            info.real_len,
+            client_range,
+        );
     }
     if resp.status() == reqwest::StatusCode::OK {
         // 服务端忽略 Range，回退到完整解析。
-        return match resp.bytes().await {
+        return match read_body_with_stall(resp).await {
             Ok(bytes) => from_full(reqwest::StatusCode::OK, HeaderMap::new(), bytes, client_range),
-            Err(e) => error_response(StatusCode::BAD_GATEWAY, &format!("读取真实图片失败: {e}")),
+            Err(e) => error_response(StatusCode::BAD_GATEWAY, &e),
         };
     }
     error_response(
@@ -486,6 +654,61 @@ mod tests {
         assert!(validate_remote("https://evil.example/x.jpg").is_err());
         assert!(validate_remote("file:///etc/passwd").is_err());
         assert!(validate_remote("http://127.0.0.1/x.jpg").is_ok());
+    }
+
+    #[test]
+    fn whitelist_covers_api_and_imagebed_hosts() {
+        // 新版上传返回 API 域名，读取时服务端再 307 到图床域名；两段都必须放行。
+        let bases = vec![
+            "https://api.example/api/user".to_string(),
+            "https://img.example/file".to_string(),
+        ];
+        let api = reqwest::Url::parse("https://api.example/api/user/files/x.png").unwrap();
+        let img = reqwest::Url::parse("https://img.example/file/x.png").unwrap();
+        assert!(origin_allowed_in(&api, &bases));
+        assert!(origin_allowed_in(&img, &bases));
+        assert!(!origin_allowed_in(
+            &reqwest::Url::parse("https://evil.example/x.png").unwrap(),
+            &bases
+        ));
+        // 不再兼容 http 与自定义端口：降级/换端口都不是配置里的 origin。
+        assert!(!origin_allowed_in(
+            &reqwest::Url::parse("http://api.example/api/user/files/x.png").unwrap(),
+            &bases
+        ));
+        assert!(!origin_allowed_in(
+            &reqwest::Url::parse("https://api.example:8443/api/user/files/x.png").unwrap(),
+            &bases
+        ));
+    }
+
+    #[test]
+    fn api_host_only_allows_file_paths() {
+        let api_bases = vec!["https://api.example/api/user".to_string()];
+        let file = reqwest::Url::parse("https://api.example/api/user/files/x.png").unwrap();
+        let rpc = reqwest::Url::parse("https://api.example/api/user/rpc/x").unwrap();
+        let img = reqwest::Url::parse("https://img.example/file/x.png").unwrap();
+        assert!(path_allowed_in(&file, &api_bases));
+        assert!(!path_allowed_in(&rpc, &api_bases));
+        // 图床域名不属于 API origin，不套用 /api/user/files/ 前缀。
+        assert!(path_allowed_in(&img, &api_bases));
+    }
+
+    #[test]
+    fn configured_api_hosts_are_allowed() {
+        // 构建期注入了 SFMMM_API_BASE 时，该域名必须直接通过白名单；
+        // 干净克隆没有 .env 时列表为空，本测试不做断言。
+        for base in crate::api::configured_bases() {
+            let url = reqwest::Url::parse(&format!(
+                "{}/files/x.png",
+                base.trim_end_matches('/')
+            ))
+            .expect("API 文件地址应可解析");
+            assert!(
+                host_allowed(&url),
+                "API origin 未进入图片代理白名单: {base}"
+            );
+        }
     }
 
     #[test]
@@ -521,7 +744,7 @@ mod tests {
 
     #[tokio::test]
     async fn proxy_strips_cover_and_passes_old_image() {
-        use axum::response::IntoResponse;
+        use axum::response::{IntoResponse, Redirect};
         use axum::routing::get;
 
         fn ranged(body: Bytes, headers: HeaderMap) -> Response {
@@ -602,6 +825,23 @@ mod tests {
                         async move { ranged(body, headers) }
                     }
                 }),
+            )
+            // 模拟新版 `/api/user/files/` 在不同 host 上 307 到 R2 图床。
+            // 用 localhost 与监听地址 127.0.0.1 制造跨 origin，覆盖真实链路。
+            .route(
+                "/redirect",
+                get({
+                    let port = fake_addr.port();
+                    move || async move {
+                        let location = format!("http://localhost:{port}/poly");
+                        Redirect::temporary(&location)
+                    }
+                }),
+            )
+            // 模拟被篡改的远端把代理跳到非白名单主机。
+            .route(
+                "/redirect-evil",
+                get(|| async { Redirect::temporary("https://evil.example/x.png") }),
             );
         tokio::spawn(async move {
             let _ = axum::serve(fake_listener, fake_app).await;
@@ -631,6 +871,27 @@ mod tests {
         );
         let got = poly_resp.bytes().await.unwrap();
         assert_eq!(got.as_ref(), true_bytes.as_slice());
+
+        // 远端 307 到另一个白名单域名（API → 图床）时必须继续取回并剥封面，
+        // 不能把 307 当成错误；否则真实图片仍会退化成封面。
+        let redirect_resp = reqwest::get(proxy_call(format!("http://{fake_addr}/redirect")))
+            .await
+            .unwrap();
+        assert_eq!(redirect_resp.status(), reqwest::StatusCode::OK);
+        assert_eq!(
+            redirect_resp.headers().get(header::CONTENT_TYPE).unwrap(),
+            "image/png"
+        );
+        assert_eq!(
+            redirect_resp.bytes().await.unwrap().as_ref(),
+            true_bytes.as_slice()
+        );
+
+        // 跳转到非白名单主机时必须截断，避免代理变成 SSRF 跳板。
+        let blocked = reqwest::get(proxy_call(format!("http://{fake_addr}/redirect-evil")))
+            .await
+            .unwrap();
+        assert_eq!(blocked.status(), reqwest::StatusCode::BAD_GATEWAY);
 
         let range_resp = reqwest::Client::new()
             .get(proxy_call(format!("http://{fake_addr}/poly")))
