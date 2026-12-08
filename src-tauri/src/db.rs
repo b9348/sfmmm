@@ -314,6 +314,9 @@ rpc_command!(db_add_comment {
     content: String,
     parent_id: Option<u64>,
     reply_to_id: Option<u64>,
+    log_url: Option<String>,
+    log_size: Option<u64>,
+    log_name: Option<String>,
 });
 rpc_command!(db_get_comments {
     mod_id: u64,

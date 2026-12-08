@@ -245,7 +245,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   // 避免 CommentSection 的 fetchComments useCallback 在每次父级渲染时重建
   const modCommentApi = useMemo(() => ({
     list: (args) => getComments({ mod_id: args.targetId, page: args.page, page_size: args.page_size, sort_order: args.sort_order, reply_order: args.reply_order }),
-    add: (args) => addComment({ mod_id: args.targetId, author_id: args.author_id, content: args.content, parent_id: args.parent_id, reply_to_id: args.reply_to_id }),
+    add: (args) => addComment({ mod_id: args.targetId, author_id: args.author_id, content: args.content, parent_id: args.parent_id, reply_to_id: args.reply_to_id, log: args.log }),
     replies: (args) => getCommentReplies({ comment_id: args.comment_id, page: args.page, page_size: args.page_size, sort_order: args.sort_order }),
     locate: (args) => locateModComment({ comment_id: args.comment_id, top_sort_order: args.top_sort_order, reply_sort_order: args.reply_order }),
     edit: (args) => editComment({ comment_id: args.comment_id, author_id: args.author_id, content: args.content }),
@@ -1277,6 +1277,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
           ownerId={mod.author_id}
           canModerate={canEdit}
           scrollToCommentId={scrollToCommentId}
+          enableLogAttach
         />
       </div>
       </div>

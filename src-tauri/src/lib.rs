@@ -221,6 +221,8 @@ pub fn run() {
             db::mod_edit_publish_package,
             db::mod_edit_discard_workspace,
             db::db_imgbed_upload_file,
+            commands::game_log::inspect_game_log,
+            commands::game_log::upload_game_log,
             db::db_cancel_imgbed_upload,
             db::polyglot_upload::db_polyglot_upload_zip,
             db::polyglot::db_restore_polyglot_drop,

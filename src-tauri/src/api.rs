@@ -808,6 +808,30 @@ pub async fn upload_file(
     upload_id: Option<String>,
     on_progress: Option<UploadProgressFn>,
 ) -> Result<ApiResponse, String> {
+    upload_file_with_limit(
+        file_path,
+        file_name,
+        folder,
+        channel,
+        upload_name_type,
+        upload_id,
+        on_progress,
+        20 * 1024 * 1024,
+    )
+    .await
+}
+
+/// 与 `upload_file` 相同，但允许调用方指定单文件上限（日志附件用 2 MiB）。
+pub async fn upload_file_with_limit(
+    file_path: String,
+    file_name: String,
+    folder: String,
+    channel: Option<String>,
+    upload_name_type: Option<String>,
+    upload_id: Option<String>,
+    on_progress: Option<UploadProgressFn>,
+    max_bytes: u64,
+) -> Result<ApiResponse, String> {
     if crate::db::offline_dev() {
         return Err(crate::db::offline_dev_err());
     }
@@ -815,8 +839,11 @@ pub async fn upload_file(
         .await
         .map_err(|e| format!("读取待上传文件失败: {e}"))?;
     let total = meta.len();
-    if total == 0 || total > 20 * 1024 * 1024 {
-        return Err("待上传文件为空或超过 20 MiB 上限".into());
+    if total == 0 || total > max_bytes {
+        return Err(format!(
+            "待上传文件为空或超过 {} MiB 上限",
+            max_bytes / (1024 * 1024)
+        ));
     }
     // 优先直传 R2：文件本体不经过 HK；旧服务端返回 Ok(None) 时回退 multipart 中转。
     match upload_file_direct(
