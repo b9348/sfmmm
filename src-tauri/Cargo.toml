@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.2.36"
+version = "1.2.37"
 description = "A Tauri App"
 authors = ["you"]
 license = ""
@@ -90,9 +90,6 @@ winreg = "0.52"
 # 单实例守卫只在桌面构建注册（见 lib.rs 的 #[cfg(desktop)]）：APK 侧不存在多开语义
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "~2.5"
-
-[dev-dependencies]
-tokio = { version = "1", features = ["full"] }
 
 # dev 构建的 incremental 缓存是 target 体积的最大头：实测本项目一度累积 152 个会话、
 # 21.2 GB（每次改动都会新开一个会话目录，旧会话不会自动回收），因此默认关闭。

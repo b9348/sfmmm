@@ -35,7 +35,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process'
-import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs'
+import { createWriteStream, existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, stat, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -95,7 +95,6 @@ if (!Number.isInteger(keepOld) || keepOld < 0) {
 const WIN = process.platform === 'win32'
 const CURL = WIN ? 'curl.exe' : 'curl'
 const PNPM = WIN ? 'pnpm.cmd' : 'pnpm'
-const CARGO = WIN ? 'cargo.exe' : 'cargo'
 const GIT = WIN ? 'git.exe' : 'git'
 
 /**
