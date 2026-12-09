@@ -199,6 +199,8 @@ function App() {
     const root = document.documentElement
     root.classList.toggle('app-theme-dark', resolvedTheme === 'dark')
     root.style.colorScheme = resolvedTheme
+    // glisse（液态玻璃组件）只认 data-theme，不认 app-theme-dark
+    root.dataset.theme = resolvedTheme
   }, [resolvedTheme])
 
   // 监听系统主题变化，供"跟随系统"模式使用

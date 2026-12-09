@@ -1,0 +1,43 @@
+/* iOS 液态玻璃页签的桌面端参数（glisse 自带的 field 玻璃太透、模糊太小）。
+   通知页这类纯白列表背景上，玻璃只能靠「边缘高光 + 投影 + 折射形变」体现存在感，
+   所以：模糊适度（16px，太大就抹平折射）、底色带一点冷调、选中块用半透明灰。 */
+.glass-tabs {
+  --lg-blur: 16px;
+  --lg-field-glass: rgb(244 246 252 / 0.42);
+  --lg-field-glass-active: rgb(110 115 130 / 0.2);
+  --lg-field-saturate: 2;
+  --lg-field-gain: 1.02;
+  --lg-field-shine: 0.8;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+/* 浮起来的投影：白底白卡片上，没有投影就只是一条白杠 */
+.glass-tabs > .lg-tab-bar {
+  box-shadow:
+    0 8px 22px rgb(20 22 35 / 0.08),
+    0 1px 2px rgb(20 22 35 / 0.06);
+}
+
+/* 标签：量宽时不能换行；格子被压窄时（小屏/无图标兜底）用省略号收尾，
+   不撑破圆角。正常文字页签的格子按最宽标签给，不会被裁。 */
+.glass-tabs :is(.lg-tab-text, .lg-tab-label) {
+  white-space: nowrap;
+}
+
+.glass-tabs .lg-tab-text {
+  max-width: calc(var(--lg-tab-width) - 6px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="dark"] .glass-tabs {
+  --lg-field-glass: rgb(50 50 54 / 0.42);
+  --lg-field-glass-active: rgb(255 255 255 / 0.22);
+}
+
+:root[data-theme="dark"] .glass-tabs > .lg-tab-bar {
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.3);
+}
