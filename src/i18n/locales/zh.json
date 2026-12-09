@@ -717,6 +717,7 @@
     "uninstall": "退订",
     "confirmUninstall": "确认退订",
     "uninstallHint": "退订将删除本地安装的模组文件，此操作不可撤销。",
+    "installRecordOnly": "安装记录仍在，但本地文件已缺失；退订会清理该记录。",
     "overwriteTitle": "安装前确认",
     "overwriteHint": "本次安装共 {{total}} 个文件，其中 {{count}} 个已存在于本机，下载后将被覆盖。",
     "overwriteCoveredTitle": "将被覆盖的文件（{{count}} 个）",

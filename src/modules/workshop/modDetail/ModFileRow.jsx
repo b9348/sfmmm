@@ -70,6 +70,7 @@ export function ModFileRow({
   subscribeProgress,
   archiveProgress,
   isInstalled,
+  hasInstallRecord,
   installedDir,
   installedFiles,
   uninstalling,
@@ -307,19 +308,24 @@ export function ModFileRow({
                 </div>
               </PopoverSurface>
             </Popover>
-            <Button
-              size="small"
-              icon={<Delete24Regular />}
-              appearance="subtle"
-              disabled={uninstalling}
-              onClick={(e) => {
-                e.stopPropagation()
-                onRequestUninstall()
-              }}
-            >
-              {t('workshop.uninstall')}
-            </Button>
           </>
+        )}
+        {/* 文件校验失败（游戏目录变更/手动删改文件）时 isInstalled 为 false，
+            但 SQLite 安装记录仍在；退订是清理失效记录的唯一入口，不能一起隐藏 */}
+        {(isInstalled || hasInstallRecord) && !isMobile && (
+          <Button
+            size="small"
+            icon={<Delete24Regular />}
+            appearance="subtle"
+            disabled={uninstalling}
+            title={!isInstalled && hasInstallRecord ? t('workshop.installRecordOnly') : undefined}
+            onClick={(e) => {
+              e.stopPropagation()
+              onRequestUninstall()
+            }}
+          >
+            {t('workshop.uninstall')}
+          </Button>
         )}
         <Text size="small" className={styles.meta}>{file.file_hash?.slice(0, 8)}</Text>
       </div>

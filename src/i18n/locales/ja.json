@@ -717,6 +717,7 @@
     "uninstall": "アンインストール",
     "confirmUninstall": "アンインストール確認",
     "uninstallHint": "アンインストールするとローカルにインストールされたModファイルが削除されます。この操作は取り消せません。",
+    "installRecordOnly": "インストール記録は残っていますが、ローカルファイルが見つかりません。アンインストールすると記録が削除されます。",
     "overwriteTitle": "インストール前の確認",
     "overwriteHint": "今回のインストールでは {{total}} 個のファイルを書き込み、うち {{count}} 個は既に本機に存在するため、ダウンロード後に上書きされます。",
     "overwriteCoveredTitle": "上書きされるファイル（{{count}} 個）",

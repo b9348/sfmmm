@@ -717,6 +717,7 @@
     "uninstall": "Uninstall",
     "confirmUninstall": "Confirm Uninstall",
     "uninstallHint": "Uninstalling will remove the locally installed mod files. This action cannot be undone.",
+    "installRecordOnly": "An install record still exists, but the local files are missing. Uninstalling will remove the record.",
     "overwriteTitle": "Confirm before install",
     "overwriteHint": "This install writes {{total}} files, and {{count}} of them already exist on your machine. They will be overwritten after download.",
     "overwriteCoveredTitle": "Files to be overwritten ({{count}})",

@@ -271,6 +271,11 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   const [installedFiles, setInstalledFiles] = useState([])
   const [installedByLang, setInstalledByLang] = useState({})
   const [isInstalled, setIsInstalled] = useState(false)
+  // 只要 SQLite 里还有安装记录就算「退订可用」，与文件是否仍在磁盘无关。
+  // isInstalled 走的是逐文件校验：游戏目录被改、文件被手动删除/改名后，
+  // 详情页会判定未安装，但记录还在、列表卡片也仍显示「可更新」；此时若只按
+  // isInstalled 渲染退订按钮，用户就没有入口清理这条失效记录。
+  const [hasInstallRecord, setHasInstallRecord] = useState(false)
   const [uninstalling, setUninstalling] = useState(false)
   const [uninstallError, setUninstallError] = useState('')
   const [confirmUninstall, setConfirmUninstall] = useState(false)
@@ -498,6 +503,9 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         } catch (newTableErr) {
           console.warn('[ModDetailPage] 查询 installed_workshop_mod_files 失败:', newTableErr)
         }
+        // 记录存在 ≠ 文件还在：退订要清的是记录 + 可能残留的旧文件，
+        // 因此只要任一张安装表还有这个 mod 的条目，就必须保留退订入口。
+        setHasInstallRecord(rows.length > 0 || langRows.length > 0)
         const byLang = {}
         // 优先使用新表按语言记录
         for (const r of langRows) {
@@ -910,6 +918,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
     try {
       await uninstallMod({ modKey: mod.mod_key })
       setIsInstalled(false)
+      setHasInstallRecord(false)
       setConfirmUninstall(false)
       setInstalledDir('')
       setInstalledByLang({})
@@ -1207,6 +1216,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
                 subscribeProgress={subscribeProgress[f.lang_code]}
                 archiveProgress={archiveProgress[f.lang_code]}
                 isInstalled={isInstalled}
+                hasInstallRecord={hasInstallRecord}
                 installedDir={installedDir}
                 installedFiles={installedFiles}
                 uninstalling={uninstalling}
