@@ -603,6 +603,7 @@
     "type": "类型",
     "typeAll": "全部",
     "displayLang": "展示语言",
+    "descriptionTitle": "简介",
     "detailedDesc": "详细说明",
     "markdownCopy": "复制",
     "markdownSave": "保存为 Markdown",

@@ -603,6 +603,7 @@
     "type": "タイプ",
     "typeAll": "すべて",
     "displayLang": "表示言語",
+    "descriptionTitle": "説明",
     "detailedDesc": "詳細説明",
     "markdownCopy": "コピー",
     "markdownSave": "Markdown として保存",

@@ -603,6 +603,7 @@
     "type": "Type",
     "typeAll": "All",
     "displayLang": "Display Language",
+    "descriptionTitle": "Description",
     "detailedDesc": "Detailed Description",
     "markdownCopy": "Copy",
     "markdownSave": "Save as Markdown",

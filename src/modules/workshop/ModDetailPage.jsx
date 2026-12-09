@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Text, Button, Badge,
@@ -13,6 +13,7 @@ import {
   Edit24Regular, Add24Regular, Delete24Regular,
   Heart24Regular, Heart24Filled,
   Copy24Regular, Save24Regular,
+  ChevronDown20Regular,
 } from '@fluentui/react-icons'
 import { installMod, uninstallMod, downloadModArchive, checkModOverwrite } from '../../services/installMod'
 import { sendToMdm, copyText } from '../../services/mdmApi'
@@ -21,6 +22,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs'
 import { downloadDir, join } from '@tauri-apps/api/path'
 import { useDownloadCenter } from '../../contexts/useDownloadCenter'
 import { RichTextContent, MarkdownContent } from '../../components/common/RichTextEditor'
+import { CollapseRegion } from '../../components/common/CollapseRegion'
 import { Lightbox } from '../../components/common/Lightbox'
 import { useImageLightbox } from '../../components/common/useImageLightbox'
 import { invoke } from '@tauri-apps/api/core'
@@ -43,6 +45,7 @@ import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { usePlatform } from '../../hooks/usePlatform'
 import { useScrollCollapse } from '../../hooks/useScrollCollapse'
+import { useModDetailCollapse } from '../../hooks/useModDetailCollapse'
 import { ModFileRow } from './modDetail/ModFileRow'
 import { subscribeModDeleted } from './modEvents'
 import { useUserNav } from '../../contexts/useUserNav'
@@ -191,6 +194,43 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: '16px',
   },
+  // 带折叠的区块：分隔线和上边距与 section 一致，但不留 flex gap；
+  // 正文间距放到 collapseContent 的 paddingTop，收起后不会残留 16px 空白
+  collapsibleSection: {
+    borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
+    paddingTop: '16px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0,
+  },
+  // 标题按钮：去掉 Fluent Button 默认的左右内边距和最小宽度，让标题与分区左边缘对齐；
+  // 40px 最小高度保证窄屏/触摸时也有足够的点击区域
+  collapseToggle: {
+    padding: 0,
+    minWidth: 0,
+    minHeight: '40px',
+    height: 'auto',
+    justifyContent: 'flex-start',
+    columnGap: '8px',
+    color: tokens.colorNeutralForeground1,
+  },
+  collapseContent: {
+    paddingTop: '16px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '16px',
+    minWidth: 0,
+  },
+  // 和侧栏分组箭头一致：200ms cubic-bezier(0,0,0,1) 旋转 180°
+  collapseChevron: {
+    transitionProperty: 'transform',
+    transitionDuration: '200ms',
+    transitionTimingFunction: 'cubic-bezier(0, 0, 0, 1)',
+    flexShrink: 0,
+  },
+  collapseChevronOpen: {
+    transform: 'rotate(180deg)',
+  },
   sectionTitle: {
     fontSize: tokens.fontSizeBase300,
     fontWeight: tokens.fontWeightSemibold,
@@ -239,6 +279,11 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   // APK 分支：手机端没有安装记录可查（也不读写游戏目录），跳过安装态校验
   const { isMobile } = usePlatform()
   const { scrollRef, collapsed: chromeCollapsed } = useScrollCollapse({ enabled: isNarrow })
+  // 简介 / 详细说明折叠态：按 mod_key 持久化到本地 SQLite；mod_key 为空时用 id 兜底
+  const collapseKey = mod.mod_key || `mod:${mod.id}`
+  const { collapsed: collapsedSections, animate: collapseAnimate, toggle: toggleCollapse } = useModDetailCollapse(collapseKey)
+  const descriptionBodyId = useId()
+  const instructionsBodyId = useId()
   const perms = mod.user_permissions || {}
   const canEdit = perms.is_author || perms.can_edit_mod_info || perms.can_edit_all_langs || (perms.editable_langs && perms.editable_langs.length > 0)
   const canApply = perms.can_apply_mod_info || perms.can_apply_lang
@@ -962,6 +1007,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         return {
           langCode,
           label: LANG_LABELS[langCode] || langCode,
+          name: trans.name || '',
           format: trans.instructions_format || 'markdown',
           instructions: trans.instructions,
         }
@@ -972,6 +1018,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
     return [{
       langCode: '',
       label: '',
+      name: '',
       format: mod.instructions_format || 'markdown',
       instructions: mod.instructions,
     }]
@@ -1029,6 +1076,31 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
       setExportingMarkdown(false)
     }
   }
+
+  // 「简介」「详细说明」共用的标题折叠按钮：标题 + 箭头整体可点，箭头方向与侧栏分组一致
+  const renderSectionToggle = (section, label, controlsId) => (
+    <Button
+      appearance="transparent"
+      size="medium"
+      className={styles.collapseToggle}
+      icon={(
+        <ChevronDown20Regular
+          aria-hidden="true"
+          className={mergeClasses(
+            styles.collapseChevron,
+            !collapsedSections[section] && styles.collapseChevronOpen,
+          )}
+          style={collapseAnimate ? undefined : { transition: 'none' }}
+        />
+      )}
+      iconPosition="after"
+      aria-expanded={!collapsedSections[section]}
+      aria-controls={controlsId}
+      onClick={() => toggleCollapse(section)}
+    >
+      <Text as="span" className={styles.sectionTitle}>{label}</Text>
+    </Button>
+  )
 
   return (
     <div className={styles.root}>
@@ -1146,14 +1218,27 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
           </div>
         )}
         {mod.description && (
-          <div className={styles.description}>
-            <MarkdownContent markdown={mod.description} plain />
+          <div className={styles.collapsibleSection}>
+            <div className={styles.sectionTitleRow}>
+              {renderSectionToggle('description', t('workshop.descriptionTitle'), descriptionBodyId)}
+            </div>
+            <CollapseRegion
+              id={descriptionBodyId}
+              open={!collapsedSections.description}
+              animate={collapseAnimate}
+            >
+              <div className={styles.collapseContent}>
+                <div className={styles.description}>
+                  <MarkdownContent markdown={mod.description} plain />
+                </div>
+              </div>
+            </CollapseRegion>
           </div>
         )}
-        {(sortedSelectedLangs.length > 0 || mod.instructions) && (
-          <div className={styles.section}>
+        {instructionEntries.length > 0 && (
+          <div className={styles.collapsibleSection}>
             <div className={styles.sectionTitleRow}>
-              <Text className={styles.sectionTitle}>{t('workshop.detailedDesc')}</Text>
+              {renderSectionToggle('instructions', t('workshop.detailedDesc'), instructionsBodyId)}
               {instructionsMarkdown && (
                 <div className={styles.descActions}>
                   <Button
@@ -1179,29 +1264,33 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
                 </div>
               )}
             </div>
-            {sortedSelectedLangs.length > 0 ? sortedSelectedLangs.map(langCode => {
-              const trans = mod.translations?.[langCode]
-              if (!trans?.instructions) return null
-              return (
-                <div key={langCode} className={styles.langCard}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <Badge appearance="outline" size="small">
-                      {LANG_LABELS[langCode] || langCode}
-                    </Badge>
-                    {trans.name && <Text size={300} weight="semibold">{trans.name}</Text>}
-                  </div>
-                  {(trans.instructions_format || 'markdown') === 'richtext'
-                    ? <RichTextContent html={trans.instructions} onImageClick={lightbox.open} variant="article" />
-                    : <MarkdownContent markdown={trans.instructions} onImageClick={lightbox.open} variant="article" />}
-                </div>
-              )
-            }) : (
-              <>
-                {(mod.instructions_format || 'markdown') === 'richtext'
-                  ? <RichTextContent html={mod.instructions} onImageClick={lightbox.open} variant="article" />
-                  : <MarkdownContent markdown={mod.instructions} onImageClick={lightbox.open} variant="article" />}
-              </>
-            )}
+            <CollapseRegion
+              id={instructionsBodyId}
+              open={!collapsedSections.instructions}
+              animate={collapseAnimate}
+            >
+              <div className={styles.collapseContent}>
+                {instructionEntries.map(entry => (
+                  entry.langCode ? (
+                    <div key={entry.langCode} className={styles.langCard}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <Badge appearance="outline" size="small">
+                          {entry.label}
+                        </Badge>
+                        {entry.name && <Text size={300} weight="semibold">{entry.name}</Text>}
+                      </div>
+                      {entry.format === 'richtext'
+                        ? <RichTextContent html={entry.instructions} onImageClick={lightbox.open} variant="article" />
+                        : <MarkdownContent markdown={entry.instructions} onImageClick={lightbox.open} variant="article" />}
+                    </div>
+                  ) : (
+                    entry.format === 'richtext'
+                      ? <RichTextContent key="default" html={entry.instructions} onImageClick={lightbox.open} variant="article" />
+                      : <MarkdownContent key="default" markdown={entry.instructions} onImageClick={lightbox.open} variant="article" />
+                  )
+                ))}
+              </div>
+            </CollapseRegion>
           </div>
         )}
         {mod.files && mod.files.length > 0 && (

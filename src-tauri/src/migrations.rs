@@ -418,6 +418,20 @@ pub fn all() -> Vec<Migration> {
             );",
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 28,
+            description: "create_mod_detail_collapse",
+            // 详情页「简介 / 详细说明」的折叠态：mod_key 在服务端唯一，
+            // 一台设备按 mod_key 存一份，换账号共享、重启后恢复。
+            // 两列分开存，前端写单个区块时只 UPSERT 对应列，不会清掉另一个区块的状态。
+            sql: "CREATE TABLE IF NOT EXISTS mod_detail_collapse (
+                mod_key TEXT PRIMARY KEY,
+                description_collapsed INTEGER NOT NULL DEFAULT 0,
+                instructions_collapsed INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );",
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
