@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import {
-  Badge, Card, Text,
+  Card, Text,
   makeStyles, mergeClasses, tokens,
 } from '@fluentui/react-components'
 import {
@@ -8,7 +8,7 @@ import {
   HeartFilled,
   CommentRegular,
 } from '@fluentui/react-icons'
-import { CategoryBadge, FileRow, UserAvatar } from '../../components'
+import { CategoryBadge, FileRow, InstalledVersionBadge, UserAvatar } from '../../components'
 import { RatingStarsDisplay } from '../../components/common/RatingStars'
 
 // 语言文件行数上限：多语言版本多的 mod 不把卡片撑高，破坏同排网格节奏
@@ -191,13 +191,6 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground2,
     fontSize: tokens.fontSizeSmall,
   },
-  // 已安装版本徽章：底栏最窄可用宽度约 256px（卡片最小 280），
-  // 文案已压到 14 字符内，这里只保证它不被计数区挤扁
-  installBadge: {
-    display: 'flex',
-    alignItems: 'center',
-    flexShrink: 0,
-  },
 })
 
 export function ModCard({ mod, onClick, onMouseEnter, onMouseLeave, onMouseDown, actions, installState }) {
@@ -208,14 +201,6 @@ export function ModCard({ mod, onClick, onMouseEnter, onMouseLeave, onMouseDown,
   const timeText = mod.updated_at && mod.updated_at > mod.created_at
     ? `${t('workshop.updatedAt')}: ${formatCardTime(mod.updated_at)}`
     : formatCardTime(mod.created_at)
-  // 已安装状态由列表页按「本地记录 vs 列表版本」算好传入；悬停说明给完整版本信息
-  const installHint = installState
-    ? installState.status === 'update'
-      ? t('workshop.installedUpdateHint', { installed: installState.installed, latest: installState.latest })
-      : installState.status === 'latest'
-        ? t('workshop.installedLatestHint')
-        : t('workshop.installedUnknownHint')
-    : undefined
 
   return (
     <Card
@@ -263,22 +248,7 @@ export function ModCard({ mod, onClick, onMouseEnter, onMouseLeave, onMouseDown,
           <RatingStarsDisplay value={mod.rating_avg} count={mod.rating_count} size="small" compact showCount={false} />
         )}
         {installState && (
-          <span className={styles.installBadge} title={installHint}>
-            {installState.status === 'update' ? (
-              // 箭头同时给出「已装」与「可升级到」两个版本，比「可升级 vX」多一倍信息量
-              <Badge size="small" appearance="filled" color="warning">
-                {`v${installState.installed} → v${installState.latest}`}
-              </Badge>
-            ) : installState.status === 'latest' ? (
-              <Badge size="small" appearance="tint" color="success">
-                {t('workshop.installedLatest', { version: installState.installed })}
-              </Badge>
-            ) : (
-              <Badge size="small" appearance="outline">
-                {t('workshop.installedVersion', { version: installState.installed })}
-              </Badge>
-            )}
-          </span>
+          <InstalledVersionBadge installState={installState} />
         )}
         <div className={styles.counters}>
           <span className={styles.counter}>

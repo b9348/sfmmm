@@ -1,6 +1,28 @@
 import { compareSemver } from './version'
 
 /**
+ * 本地模组卡片/更新弹窗用的版本徽章状态。
+ * hasUpdate 应传「已过滤忽略项」的有效更新状态，避免用户忽略后仍显示升级箭头。
+ *
+ * @param {string} installedVersion 已安装版本
+ * @param {string} latestVersion 云端最新版本
+ * @param {boolean} [hasUpdate] 是否存在有效更新
+ * @returns {{status:'latest'|'update'|'unknown', installed:string, latest?:string}|null}
+ */
+export function resolveLocalInstallState(installedVersion, latestVersion, hasUpdate = false) {
+  const installed = String(installedVersion ?? '').trim()
+  if (!installed) return null
+  const latest = String(latestVersion ?? '').trim()
+  if (hasUpdate && latest && compareSemver(installed, latest) < 0) {
+    return { status: 'update', installed, latest }
+  }
+  if (latest && compareSemver(installed, latest) === 0) {
+    return { status: 'latest', installed, latest }
+  }
+  return { status: 'unknown', installed }
+}
+
+/**
  * 把「本地安装记录」与「列表 DTO 里的文件版本」合成卡片徽章状态。
  *
  * 云列表返回的 files[] 已带每个语言文件的最新版本，本地 config.db 记录已安装版本，

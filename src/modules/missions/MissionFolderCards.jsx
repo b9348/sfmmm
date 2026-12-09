@@ -8,6 +8,8 @@ import {
 } from '@fluentui/react-icons'
 import { LANG_LABELS } from '../../i18n/languages'
 import { RatingStarsDisplay } from '../../components/common/RatingStars'
+import { InstalledVersionBadge } from '../../components/common/InstalledVersionBadge'
+import { resolveLocalInstallState } from '../../utils/modInstallState'
 import { useMissionStyles } from './missionStyles'
 import { getChildCount, getExt } from './missionFs'
 
@@ -113,7 +115,7 @@ function WorkshopInfoBlock({ name, modKey, workshopDetail, cloudInfo }) {
 
 // 工坊相关徽章组：工坊标识 / 版本 / 语言 / 评分 / 来源不一致。
 // leading 放文件自身徽章（扩展名、禁用），afterBadge 放组员数，trailing 放更新徽章。
-function WorkshopBadges({ workshopDetail, cloudInfo, show = true, leading = null, afterBadge = null, trailing = null }) {
+function WorkshopBadges({ workshopDetail, cloudInfo, show = true, leading = null, afterBadge = null, trailing = null, hasUpdate = false }) {
   const { t } = useTranslation()
   // 优先用 useInstalledMods 校准后的结果（内容一致的重打包不算冲突）；
   // 旧数据/其它入口没有该字段时回退到整包哈希比对，并忽略「有更新」的情况。
@@ -123,12 +125,15 @@ function WorkshopBadges({ workshopDetail, cloudInfo, show = true, leading = null
     workshopDetail.fileHash !== cloudInfo.latestFileHash &&
     !cloudInfo?.hasUpdate
   )
+  const installState = show
+    ? resolveLocalInstallState(workshopDetail?.version, cloudInfo?.latestVersion, hasUpdate)
+    : null
   return (
     <>
       {leading}
       {show && <Badge appearance="filled" color="success" size="small">{t('mods.workshopBadge')}</Badge>}
       {afterBadge}
-      {show && workshopDetail?.version && <Badge appearance="outline" size="small">v{workshopDetail.version}</Badge>}
+      {installState && <InstalledVersionBadge installState={installState} />}
       {show && workshopDetail?.langCode && <Badge appearance="outline" size="small">{LANG_LABELS[workshopDetail.langCode] || workshopDetail.langCode}</Badge>}
       {show && cloudInfo?.ratingCount > 0 && (
         <RatingStarsDisplay value={cloudInfo.ratingAvg} count={cloudInfo.ratingCount} size="small" compact />
@@ -177,7 +182,7 @@ export function FolderCard({ name, fullPath, onNavigate, isWorkshop, workshopDet
       )}
       <div className={styles.buttonRow}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginRight: 'auto' }}>
-          <WorkshopBadges show={showWorkshopInfo} workshopDetail={workshopDetail} cloudInfo={cloudInfo} />
+          <WorkshopBadges show={showWorkshopInfo} workshopDetail={workshopDetail} cloudInfo={cloudInfo} hasUpdate={hasUpdate} />
         </div>
         <Tooltip content={t('mods.openContainingFolder')} relationship="label">
           <Button size="small" icon={<FolderOpen24Regular />} appearance="subtle" onClick={(e) => { e.stopPropagation(); onOpenLocation?.(fullPath) }} />
@@ -213,13 +218,14 @@ export function FileCard({ name, fullPath, isBanned, onToggle, isWorkshop, hasUp
             show={showWorkshopInfo}
             workshopDetail={workshopDetail}
             cloudInfo={cloudInfo}
+            hasUpdate={hasUpdate}
             leading={(
               <>
                 <Badge appearance="outline" size="small">{ext.toUpperCase()}</Badge>
                 {isBanned && <Badge appearance="filled" color="danger" size="small">{t('mods.disabled')}</Badge>}
               </>
             )}
-            trailing={!inGroup && hasUpdate ? <Badge appearance="filled" color="warning" size="small">{t('mods.hasUpdate')}</Badge> : null}
+            trailing={!inGroup && hasUpdate && !(workshopDetail?.version && cloudInfo?.latestVersion) ? <Badge appearance="filled" color="warning" size="small">{t('mods.hasUpdate')}</Badge> : null}
           />
         </div>
         <Tooltip content={t('mods.openContainingFolder')} relationship="label">
@@ -270,8 +276,9 @@ export function ModGroupCard({ modKey, items, children, workshopDetail, cloudInf
           <WorkshopBadges
             workshopDetail={workshopDetail}
             cloudInfo={cloudInfo}
+            hasUpdate={hasUpdate}
             afterBadge={<Badge appearance="outline" size="small">{t('mods.groupCount', { count: items.length })}</Badge>}
-            trailing={hasUpdate ? <Badge appearance="filled" color="warning" size="small">{t('mods.hasUpdate')}</Badge> : null}
+            trailing={hasUpdate && !(workshopDetail?.version && cloudInfo?.latestVersion) ? <Badge appearance="filled" color="warning" size="small">{t('mods.hasUpdate')}</Badge> : null}
           />
         </div>
         <Tooltip content={t('mods.disableAll')} relationship="label">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveModInstallState } from './modInstallState'
+import { resolveLocalInstallState, resolveModInstallState } from './modInstallState'
 
 const record = (byLang, defaultVersion = '') => ({ byLang, defaultVersion })
 
@@ -115,6 +115,36 @@ describe('resolveModInstallState', () => {
     expect(resolveModInstallState(mod, record({}, '1.0.0'), 'zh')).toEqual({
       status: 'unknown',
       installed: '1.0.0',
+    })
+  })
+})
+
+describe('resolveLocalInstallState', () => {
+  it('有效更新：返回箭头版本状态', () => {
+    expect(resolveLocalInstallState('1.2.0', '1.2.3', true)).toEqual({
+      status: 'update',
+      installed: '1.2.0',
+      latest: '1.2.3',
+    })
+  })
+
+  it('同版本（含 v 前缀 / 缺段）→ 已是最新', () => {
+    expect(resolveLocalInstallState('v1.2.3', '1.2.3', false).status).toBe('latest')
+    expect(resolveLocalInstallState('1.2', '1.2.0', false).status).toBe('latest')
+  })
+
+  it('已忽略或没有有效更新：不显示箭头，也不误报最新', () => {
+    expect(resolveLocalInstallState('1.2.0', '1.2.3', false)).toEqual({
+      status: 'unknown',
+      installed: '1.2.0',
+    })
+  })
+
+  it('缺安装版本或云端版本：不猜状态', () => {
+    expect(resolveLocalInstallState('', '1.2.3', true)).toBeNull()
+    expect(resolveLocalInstallState('1.2.0', '', true)).toEqual({
+      status: 'unknown',
+      installed: '1.2.0',
     })
   })
 })

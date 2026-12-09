@@ -413,6 +413,7 @@
       "emptyUpdates": "没有可更新的模组",
       "emptyIgnored": "没有被忽略的更新",
       "view": "查看",
+      "openInWorkshop": "在创意工坊打开",
       "ignoreVersion": "忽略此版本",
       "ignoreMod": "忽略此模组",
       "unignore": "解除忽略",

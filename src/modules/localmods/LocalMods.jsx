@@ -12,6 +12,7 @@ import { MissionFolder } from '../missions'
 import { SaveManagement } from '../saves'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { NarrowMenuButton } from '../../components/common/NarrowMenuButton'
+import { useUserNav } from '../../contexts/useUserNav'
 import { useUpdateCenter } from '../../contexts/UpdateCenterContext'
 import { formatBadge, tabForCategory } from '../../utils/updateBadge'
 import { UpdateCenterDialog } from './UpdateCenterDialog'
@@ -82,6 +83,7 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
   // 窄屏（≈移动端宽度）：页签去掉图标并用 small 尺寸，四个页签在 375px 下能排满一行
   const isNarrow = useMediaQuery('(max-width: 768px)')
   const { counts, refresh, checking } = useUpdateCenter()
+  const { openMod } = useUserNav()
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
 
   // 从 URL hash 恢复 tab（Ctrl+R 刷新后保持）
@@ -114,6 +116,12 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
     setFocusModKey(item.modKey)
     window.location.hash = `#/localmods/${tab}?mod=${encodeURIComponent(item.modKey)}`
     setUpdateDialogOpen(false)
+  }
+
+  const handleOpenWorkshop = (item) => {
+    if (!item?.modKey) return
+    setUpdateDialogOpen(false)
+    openMod(item.modKey)
   }
 
   // 初始化时同步一次 hash（可能被其他组件覆盖）
@@ -201,6 +209,7 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
         open={updateDialogOpen}
         onOpenChange={setUpdateDialogOpen}
         onViewMod={handleViewUpdate}
+        onOpenWorkshop={handleOpenWorkshop}
       />
     </div>
   )

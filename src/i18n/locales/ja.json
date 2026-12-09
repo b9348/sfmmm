@@ -413,6 +413,7 @@
       "emptyUpdates": "更新可能な MOD はありません",
       "emptyIgnored": "無視中の更新はありません",
       "view": "表示",
+      "openInWorkshop": "ワークショップで開く",
       "ignoreVersion": "このバージョンを無視",
       "ignoreMod": "この MOD を無視",
       "unignore": "無視を解除",

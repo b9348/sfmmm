@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import {
-  Badge,
   Button,
   Dialog,
   DialogActions,
@@ -15,8 +14,9 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components'
-import { ArrowSync24Regular, Dismiss24Regular, Eye24Regular } from '@fluentui/react-icons'
+import { ArrowSync24Regular, Cloud24Regular, Dismiss24Regular, Eye24Regular } from '@fluentui/react-icons'
 import { useTranslation } from 'react-i18next'
+import { InstalledVersionBadge } from '../../components'
 import { useUpdateCenter } from '../../contexts/UpdateCenterContext'
 
 const useStyles = makeStyles({
@@ -101,7 +101,7 @@ const useStyles = makeStyles({
   },
 })
 
-function UpdateRow({ item, onViewMod, ignoreVersion, ignoreMod }) {
+function UpdateRow({ item, onViewMod, onOpenWorkshop, ignoreVersion, ignoreMod }) {
   const { t } = useTranslation()
   const styles = useStyles()
   return (
@@ -109,15 +109,18 @@ function UpdateRow({ item, onViewMod, ignoreVersion, ignoreMod }) {
       <div className={styles.rowMain}>
         <Text className={styles.title}>{item.displayName}</Text>
         <div className={styles.meta}>
-          <span>v{item.installedVersion || '?'}</span>
-          <span>→</span>
-          <Badge appearance="filled" color="brand" size="small">v{item.latestVersion}</Badge>
+          <InstalledVersionBadge
+            installState={{ status: 'update', installed: item.installedVersion, latest: item.latestVersion }}
+          />
           {item.ratingCount > 0 && <span>★ {Number(item.ratingAvg || 0).toFixed(1)} ({item.ratingCount})</span>}
         </div>
       </div>
       <div className={styles.actions}>
         <Button size="small" appearance="subtle" icon={<Eye24Regular />} onClick={() => onViewMod?.(item)}>
           {t('mods.updateCenter.view')}
+        </Button>
+        <Button size="small" appearance="subtle" icon={<Cloud24Regular />} onClick={() => onOpenWorkshop?.(item)}>
+          {t('mods.updateCenter.openInWorkshop')}
         </Button>
         <Button size="small" appearance="subtle" onClick={() => ignoreVersion(item.modKey, item.latestVersion)}>
           {t('mods.updateCenter.ignoreVersion')}
@@ -130,7 +133,7 @@ function UpdateRow({ item, onViewMod, ignoreVersion, ignoreMod }) {
   )
 }
 
-function IgnoredRow({ item, unignore }) {
+function IgnoredRow({ item, unignore, onOpenWorkshop }) {
   const { t } = useTranslation()
   const styles = useStyles()
   return (
@@ -145,6 +148,9 @@ function IgnoredRow({ item, unignore }) {
         </div>
       </div>
       <div className={styles.actions}>
+        <Button size="small" appearance="subtle" icon={<Cloud24Regular />} onClick={() => onOpenWorkshop?.(item)}>
+          {t('mods.updateCenter.openInWorkshop')}
+        </Button>
         <Button size="small" appearance="subtle" onClick={() => unignore(item.modKey, item.kind === 'mod' ? 'mod' : 'version')}>
           {t('mods.updateCenter.unignore')}
         </Button>
@@ -153,7 +159,7 @@ function IgnoredRow({ item, unignore }) {
   )
 }
 
-export function UpdateCenterDialog({ open, onOpenChange, onViewMod }) {
+export function UpdateCenterDialog({ open, onOpenChange, onViewMod, onOpenWorkshop }) {
   const { t } = useTranslation()
   const styles = useStyles()
   const {
@@ -208,6 +214,7 @@ export function UpdateCenterDialog({ open, onOpenChange, onViewMod }) {
                     key={item.modKey}
                     item={item}
                     onViewMod={onViewMod}
+                    onOpenWorkshop={onOpenWorkshop}
                     ignoreVersion={ignoreVersion}
                     ignoreMod={ignoreMod}
                   />
@@ -216,7 +223,7 @@ export function UpdateCenterDialog({ open, onOpenChange, onViewMod }) {
                   <div className={styles.empty}>{t('mods.updateCenter.emptyIgnored')}</div>
                 )}
                 {tab === 'ignored' && ignoredItems.map((item) => (
-                  <IgnoredRow key={`${item.kind}:${item.modKey}`} item={item} unignore={unignore} />
+                  <IgnoredRow key={`${item.kind}:${item.modKey}`} item={item} unignore={unignore} onOpenWorkshop={onOpenWorkshop} />
                 ))}
               </div>
             </div>

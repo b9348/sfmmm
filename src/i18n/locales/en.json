@@ -413,6 +413,7 @@
       "emptyUpdates": "No mods with updates",
       "emptyIgnored": "No ignored updates",
       "view": "View",
+      "openInWorkshop": "Open in Workshop",
       "ignoreVersion": "Ignore this version",
       "ignoreMod": "Ignore this mod",
       "unignore": "Unignore",
