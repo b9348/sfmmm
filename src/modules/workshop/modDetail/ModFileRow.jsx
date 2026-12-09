@@ -256,7 +256,7 @@ export function ModFileRow({
             <PopoverTrigger disableButtonEnhancement>
               <Button
                 size="small"
-                appearance="subtle"
+                appearance="outline"
                 icon={<Document24Regular />}
                 onClick={(e) => e.stopPropagation()}
               >
@@ -290,6 +290,7 @@ export function ModFileRow({
               <PopoverTrigger>
                 <Button
                   size="small"
+                  appearance="outline"
                   icon={<Document24Regular />}
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -316,7 +317,7 @@ export function ModFileRow({
           <Button
             size="small"
             icon={<Delete24Regular />}
-            appearance="subtle"
+            appearance="outline"
             disabled={uninstalling}
             title={!isInstalled && hasInstallRecord ? t('workshop.installRecordOnly') : undefined}
             onClick={(e) => {
