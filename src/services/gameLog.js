@@ -10,7 +10,6 @@ import { dbCall } from './dbCall'
 
 export const GAME_LOG_RELATIVE_PATH = 'BepInEx\\LogOutput.log'
 export const MAX_GAME_LOG_BYTES = 2 * 1024 * 1024
-export const GAME_LOG_RETENTION_DAYS = 7
 
 /** @returns {Promise<{game_path:string,path:string,exists:boolean,size:number,modified_at:number|null}>} */
 export function inspectGameLog() {

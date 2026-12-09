@@ -25,7 +25,7 @@ import { Lightbox } from '../../components/common/Lightbox'
 import { useImageLightbox } from '../../components/common/useImageLightbox'
 import { invoke } from '@tauri-apps/api/core'
 import { useAuth } from '../../contexts/useAuth'
-import { submitApplication, likeMod, unlikeMod, getDeviceId, rateMod, unrateMod, boostMod, unboostMod, addComment, getComments, getCommentReplies, deleteComment, editComment, locateModComment, forceDeleteMod } from '../../services/workshopApi'
+import { submitApplication, likeMod, unlikeMod, getDeviceId, rateMod, unrateMod, boostMod, unboostMod, addComment, getComments, getCommentReplies, deleteComment, editComment, locateModComment, forceDeleteMod, setCommentLog, deleteCommentLog } from '../../services/workshopApi'
 import { upsertLikedModToCache, removeLikedModFromCache } from '../../services/likedModsCache'
 import { upsertRatedModToCache, removeRatedModFromCache } from '../../services/ratingCache'
 import CommentSection from './CommentSection'
@@ -246,11 +246,13 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   // 避免 CommentSection 的 fetchComments useCallback 在每次父级渲染时重建
   const modCommentApi = useMemo(() => ({
     list: (args) => getComments({ mod_id: args.targetId, page: args.page, page_size: args.page_size, sort_order: args.sort_order, reply_order: args.reply_order }),
-    add: (args) => addComment({ mod_id: args.targetId, author_id: args.author_id, content: args.content, parent_id: args.parent_id, reply_to_id: args.reply_to_id, log: args.log }),
+    add: (args) => addComment({ mod_id: args.targetId, author_id: args.author_id, content: args.content, parent_id: args.parent_id, reply_to_id: args.reply_to_id }),
     replies: (args) => getCommentReplies({ comment_id: args.comment_id, page: args.page, page_size: args.page_size, sort_order: args.sort_order }),
     locate: (args) => locateModComment({ comment_id: args.comment_id, top_sort_order: args.top_sort_order, reply_sort_order: args.reply_order }),
     edit: (args) => editComment({ comment_id: args.comment_id, author_id: args.author_id, content: args.content }),
     del: (args) => deleteComment({ comment_id: args.comment_id, author_id: args.author_id }),
+    setLog: (args) => setCommentLog({ comment_id: args.comment_id, author_id: args.author_id, log: args.log }),
+    deleteLog: (args) => deleteCommentLog({ comment_id: args.comment_id, author_id: args.author_id }),
   }), [])
   const [installingLang, setInstallingLang] = useState('')
   // 本页自己发起的调用失败（IPC 报错：开工前就失败，不会有任务事件）

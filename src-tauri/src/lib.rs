@@ -230,6 +230,7 @@ pub fn run() {
             db::db_delete_imgbed_file,
             db::db_cleanup_imgbed_images,
             db::db_add_comment, db::db_get_comments, db::db_get_replies, db::db_edit_comment, db::db_delete_comment,
+            db::db_set_comment_log, db::db_delete_comment_log,
             db::db_locate_mod_comment,
             db::db_like_mod, db::db_unlike_mod,
             db::db_rate_mod, db::db_unrate_mod, db::db_boost_mod, db::db_unboost_mod,

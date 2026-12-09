@@ -492,17 +492,30 @@ export async function discardModEditWorkspace({ workspace_id, user_id }) {
 
 // ── 评论系统 ──
 
-export async function addComment({ mod_id, author_id, content, parent_id, reply_to_id, log }) {
+export async function addComment({ mod_id, author_id, content, parent_id, reply_to_id }) {
   const res = await dbCall('db_add_comment', {
     mod_id,
     author_id,
     content,
     parent_id: parent_id || null,
     reply_to_id: reply_to_id || null,
-    log_url: log?.url || null,
+  })
+  return { success: true, data: res.data }
+}
+
+export async function setCommentLog({ comment_id, author_id, log }) {
+  const res = await dbCall('db_set_comment_log', {
+    comment_id,
+    author_id,
+    log_url: log?.url || '',
     log_size: log?.size ?? null,
     log_name: log?.name || null,
   })
+  return { success: true, data: res.data }
+}
+
+export async function deleteCommentLog({ comment_id, author_id }) {
+  const res = await dbCall('db_delete_comment_log', { comment_id, author_id })
   return { success: true, data: res.data }
 }
 
