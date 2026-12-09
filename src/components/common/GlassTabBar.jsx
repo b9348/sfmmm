@@ -94,14 +94,20 @@ export function GlassTabBar({ items, value, onValueChange, ariaLabel, icons, cla
   )
 
   const compact = overflow && hasAllIcons
+  // 没有图标可退时才会压窄文字页签；只有这种兜底才允许裁字省略
+  const clampText = overflow && !hasAllIcons
   const width = compact ? iconWidth : overflow ? clampedTextWidth : tabWidth
 
   const renderItems = compact
     ? items.map((item) => ({ ...item, icon: icons[item.value] }))
     : items
 
+  const classes = ['glass-tabs', clampText && 'glass-tabs--clamp', className]
+    .filter(Boolean)
+    .join(' ')
+
   return (
-    <div ref={hostRef} className={`glass-tabs ${className ?? ''}`.trim()}>
+    <div ref={hostRef} className={classes}>
       <TabBar
         aria-label={ariaLabel}
         style={width ? { '--lg-tab-width': `${width}px` } : undefined}

@@ -21,13 +21,16 @@
     0 1px 2px rgb(20 22 35 / 0.06);
 }
 
-/* 标签：量宽时不能换行；格子被压窄时（小屏/无图标兜底）用省略号收尾，
-   不撑破圆角。正常文字页签的格子按最宽标签给，不会被裁。 */
+/* 标签不能换行（量宽依赖这一点）。注意不要给正常文字页签加 overflow:hidden：
+   glisse 的 .lg-tab-text 用了 text-box: trim-both（只留 cap 高度），
+   再 overflow:hidden 会把汉字上下裁掉。省略号只给「没有图标可退」的压窄兜底。 */
 .glass-tabs :is(.lg-tab-text, .lg-tab-label) {
   white-space: nowrap;
 }
 
-.glass-tabs .lg-tab-text {
+.glass-tabs--clamp .lg-tab-text {
+  /* 压窄兜底要省略号，先把 trim 关掉，避免裁字 */
+  text-box: normal;
   max-width: calc(var(--lg-tab-width) - 6px);
   overflow: hidden;
   text-overflow: ellipsis;
