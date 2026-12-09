@@ -1,4 +1,4 @@
-//! 回复评论附带的 BepInEx 日志：固定路径探测 + 复用 `api::upload_file` 上传。
+//! 发评论（直接回复楼主）附带的 BepInEx 日志：固定路径探测 + 复用 `api::upload_file` 上传。
 //!
 //! 路径由 Rust 侧从本地 `config.game_path` 拼出，前端不传任意路径：
 //! `<game_path>/BepInEx/LogOutput.log`。上传后落到 `sfm/logs/`，

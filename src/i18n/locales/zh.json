@@ -660,6 +660,7 @@
     "logUploading": "上传中 {{percent}}%",
     "logRemove": "移除",
     "logChecking": "正在检查日志文件...",
+    "logRecheck": "重新检测",
     "logFileInfo": "将上传 {{path}}（{{size}}，最后写入 {{time}}）",
     "logMissing": "未找到 {{path}}，请先启动一次游戏生成日志",
     "logTooLarge": "日志超过 2 MB（当前 {{size}}），请清理日志后重试",

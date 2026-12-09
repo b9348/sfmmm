@@ -660,6 +660,7 @@
     "logUploading": "Uploading {{percent}}%",
     "logRemove": "Remove",
     "logChecking": "Checking log file...",
+    "logRecheck": "Recheck",
     "logFileInfo": "Will upload {{path}} ({{size}}, last written {{time}})",
     "logMissing": "{{path}} not found. Launch the game once to generate it.",
     "logTooLarge": "Log exceeds 2 MB (currently {{size}}). Clear it and try again.",

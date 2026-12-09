@@ -8,7 +8,7 @@ import {
 } from '@fluentui/react-components'
 import {
   Send24Regular, Delete24Regular, Edit24Regular, ArrowReply24Regular,
-  ArrowUpload24Regular, ArrowDownload24Regular, Dismiss24Regular,
+  ArrowUpload24Regular, ArrowDownload24Regular, ArrowSync24Regular, Dismiss24Regular,
 } from '@fluentui/react-icons'
 import { resolvePendingImagesInMarkdown, stripPendingUrls, cleanupImagesFromImgbed, extractImgbedUrls, deleteUploadedImages } from '../../services/imageApi'
 import { getConfig, setConfig } from '../../services/dbHelper'
@@ -34,7 +34,7 @@ function formatLocalDateTime(date = new Date()) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-/** 回复附件卡片：显示文件名、大小、上传时间、过期时间；过期后隐藏下载链接。 */
+/** 评论日志附件卡片：显示文件名、大小、上传时间、过期时间；过期后隐藏下载链接。 */
 function LogAttachment({ log }) {
   const { t } = useTranslation()
   const styles = useStyles()
@@ -147,7 +147,7 @@ const useStyles = makeStyles({
     lineHeight: 1.4,
   },
   replyFormCard: { padding: '8px 12px', marginTop: '6px', marginBottom: '6px' },
-  // ── 回复一楼时附带的 BepInEx 日志 ──
+  // ── 发评论（直接回复楼主）时附带的 BepInEx 日志 ──
   logBox: {
     display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px',
     padding: '8px 10px', borderRadius: '6px',
@@ -345,31 +345,24 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
   // 楼中楼 replyTo = { parentId, authorName } | null
   const [replyTo, setReplyTo] = useState(null)
   const [replyText, setReplyText] = useState('')
-  // 上传/提交是异步的，用 ref 取当前回复目标，避免上传完成时挂到已经切换的楼层
-  const replyToRef = useRef(null)
   // 组件卸载后不能再 setState；上传完成若已卸载则直接回收刚上传的文件
   const mountedRef = useRef(true)
+  // 上传开始时记下目标/登录态，完成时校验，避免切模组或退出登录后把文件挂到新页面
+  const targetIdRef = useRef(targetId)
+  const loggedInRef = useRef(isLoggedIn)
 
-  // 回复一楼评论时可附带的 BepInEx 日志（楼中楼不支持）
-  const [replyLog, setReplyLog] = useState(null)
-  const replyLogRef = useRef(null)
+  // 发评论（直接回复楼主）时可附带的 BepInEx 日志；回复任何评论都不支持
+  const [commentLog, setCommentLog] = useState(null)
+  const commentLogRef = useRef(null)
   const [logCheck, setLogCheck] = useState(null)
   const [logInspectNonce, setLogInspectNonce] = useState(0)
   const [logUploading, setLogUploading] = useState(false)
   const [logProgress, setLogProgress] = useState(0)
   const [logUploadError, setLogUploadError] = useState(null)
-  // 同一个楼层、同一个文件大小只弹一次；红字提示仍会一直显示
+  // 同一个文件大小只弹一次；红字提示仍会一直显示
   const logAlertedRef = useRef('')
-  // 当前回复目标是不是一楼（只有一楼回复允许挂日志）
-  const replyTargetIsTop = !!replyTo && comments.some(c => Number(c.id) === Number(replyTo.parentId))
-  const logTargetId = replyTo?.parentId ?? null
-  const logCheckForTarget = logCheck && logCheck.targetId === logTargetId ? logCheck : null
-  const logInfo = logCheckForTarget?.info || null
-  const logCheckError = logCheckForTarget?.error || ''
-  const currentReplyLog = replyLog && replyLog.targetId === logTargetId ? replyLog : null
-  const logUploadMessage = logUploadError && logUploadError.targetId === logTargetId
-    ? logUploadError.message
-    : ''
+  const logInfo = logCheck?.info || null
+  const logCheckError = logCheck?.error || ''
   // 统一用 Fluent UI Dialog 提示，避免浏览器原生 alert 破坏界面风格
   const [notice, setNotice] = useState(null)
   const showNotice = (message, title) => setNotice({ message, title: title || t('workshop.noticeTitle') })
@@ -444,11 +437,6 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       setCommentTotal(data.totalIncludingReplies || fallback)
       setPage(data.page)
       setReplyState({})
-      const pendingLog = replyLogRef.current
-      if (pendingLog?.url) deleteGameLog(pendingLog.url)
-      replyLogRef.current = null
-      setReplyLog(null)
-      replyToRef.current = null
       setReplyTo(null)
       // 缓存优先：首渲染可能是本地缓存评论，网络刷新完成后替换为最新数据
       if (data.revalidate) {
@@ -621,17 +609,16 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
     return () => clearTimeout(timer)
   }, [replyTo])
 
-  // 展开一楼回复框时探测固定日志路径：缺失/超限提前提示，按钮直接禁用（不等到上传才报错）
+  // 发评论表单出现时探测固定日志路径：缺失/超限提前提示，按钮直接禁用（不等到上传才报错）
   useEffect(() => {
-    if (!enableLogAttach || logTargetId == null || !replyTargetIsTop) return undefined
-    const targetId = logTargetId
+    if (!enableLogAttach || !isLoggedIn) return undefined
     let cancelled = false
     inspectGameLog()
       .then((info) => {
         if (cancelled) return
-        setLogCheck({ targetId, info, error: '' })
+        setLogCheck({ info, error: '' })
         if (info.size > MAX_GAME_LOG_BYTES) {
-          const alertKey = `${targetId}:${info.size}`
+          const alertKey = String(info.size)
           if (logAlertedRef.current !== alertKey) {
             logAlertedRef.current = alertKey
             setNotice({
@@ -642,50 +629,59 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
         }
       })
       .catch((e) => {
-        if (!cancelled) setLogCheck({ targetId, info: null, error: e?.message || String(e) })
+        if (!cancelled) setLogCheck({ info: null, error: e?.message || String(e) })
       })
     return () => { cancelled = true }
-  }, [enableLogAttach, logTargetId, replyTargetIsTop, logInspectNonce, t])
+  }, [enableLogAttach, isLoggedIn, targetId, logInspectNonce, t])
 
   // 卸载时清掉已上传但未提交的日志（切页/关页兜底；服务端还有 7 天孤儿清理）
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
-      // 让仍在飞的上传在返回时走“目标已失效”分支，自己删除
-      replyToRef.current = null
-      const log = replyLogRef.current
+      const log = commentLogRef.current
       if (log?.url) deleteGameLog(log.url)
-      replyLogRef.current = null
+      commentLogRef.current = null
     }
   }, [])
 
-  const discardReplyLog = () => {
-    const log = replyLogRef.current
+  // 同一个组件切到别的模组时，不能把上一个模组的待提交日志带过去
+  const lastTargetRef = useRef(targetId)
+  useEffect(() => {
+    targetIdRef.current = targetId
+    if (lastTargetRef.current === targetId) return
+    lastTargetRef.current = targetId
+    const log = commentLogRef.current
     if (log?.url) deleteGameLog(log.url)
-    replyLogRef.current = null
-    setReplyLog(null)
+    commentLogRef.current = null
+    setCommentLog(null)
+    setLogUploadError(null)
+    setLogCheck(null)
+  }, [targetId])
+
+  useEffect(() => {
+    loggedInRef.current = isLoggedIn
+  }, [isLoggedIn])
+
+  const discardCommentLog = () => {
+    const log = commentLogRef.current
+    if (log?.url) deleteGameLog(log.url)
+    commentLogRef.current = null
+    setCommentLog(null)
+    setLogUploadError(null)
   }
 
   const startReply = (target) => {
-    if (replyTo && replyTo.parentId !== target.parentId) discardReplyLog()
-    replyToRef.current = target
-    setLogUploadError(null)
-    setLogCheck(null)
-    setLogInspectNonce(n => n + 1)
     setReplyTo(target)
   }
 
   const closeReply = () => {
-    discardReplyLog()
-    replyToRef.current = null
-    setLogUploadError(null)
     setReplyTo(null)
     setReplyFull(false)
   }
 
   const handleUploadLog = async () => {
-    if (!logInfo || !replyTo) return
+    if (!logInfo) return
     if (!logInfo.exists) {
       showNotice(t('workshop.logMissing', { path: GAME_LOG_RELATIVE_PATH }))
       return
@@ -697,27 +693,21 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       )
       return
     }
-    const targetId = replyTo.parentId
     setLogUploading(true)
     setLogProgress(0)
     setLogUploadError(null)
+    const uploadTarget = targetIdRef.current
     try {
       const res = await uploadGameLog((loaded, total) => {
-        if (total) setLogProgress(loaded / total)
+        if (mountedRef.current && total) setLogProgress(loaded / total)
       })
-      // 组件已卸载：不再挂 UI，直接回收刚上传的文件，避免留下孤儿。
-      if (!mountedRef.current) {
-        deleteGameLog(res.url)
-        return
-      }
-      // 上传期间用户可能切换/关闭了回复框：文件不能挂到新目标，直接回收掉。
-      if (replyToRef.current?.parentId !== targetId) {
+      // 组件已卸载、切了模组或退出了登录：不再挂 UI，直接回收刚上传的文件。
+      if (!mountedRef.current || !enableLogAttach || uploadTarget !== targetIdRef.current || !loggedInRef.current) {
         deleteGameLog(res.url)
         return
       }
       const uploadedAt = new Date()
       const meta = {
-        targetId,
         url: res.url,
         size: res.size,
         file_name: res.file_name || 'LogOutput.log',
@@ -726,12 +716,12 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
         expired: false,
         state: 'active',
       }
-      replyLogRef.current = meta
-      setReplyLog(meta)
+      commentLogRef.current = meta
+      setCommentLog(meta)
     } catch (e) {
       if (!mountedRef.current) return
       const message = e?.message || String(e)
-      setLogUploadError({ targetId, message })
+      setLogUploadError(message)
       showNotice(t('workshop.logUploadFailed') + message)
     } finally {
       if (mountedRef.current) setLogUploading(false)
@@ -760,16 +750,24 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
 
   const handleSubmitComment = async () => {
     const content = newComment.trim()
-    if (!content || !user) return
+    if (!content || !user || logUploading) return
     if (content.length > MAX_COMMENT_LENGTH) {
       showNotice(t('workshop.commentTooLong', { max: MAX_COMMENT_LENGTH }))
       return
     }
+    // 发评论就是直接回复楼主；只有这里允许附带日志。
+    const attachedLog = enableLogAttach && commentLog
+      ? {
+        url: commentLog.url,
+        size: commentLog.size,
+        name: commentLog.file_name,
+      }
+      : null
     setSubmitting(true)
     try {
       // 1. 先创建评论，pending 图片先用占位文本替代，避免上传失败时残留坏链接
       const safeContent = stripPendingUrls(content)
-      const res = await api.add({ targetId, author_id: user.user_id, content: safeContent })
+      const res = await api.add({ targetId, author_id: user.user_id, content: safeContent, log: attachedLog })
       const commentId = res.data.comment_id
 
       // 2. 上传图片并替换占位符
@@ -797,11 +795,14 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
         replies: [],
         reply_count: 0,
         has_more: false,
+        log: res.data.log || null,
       }, ...prev])
       setTotal(prev => prev + 1)
       setCommentTotal(prev => prev + 1)
       setNewComment('')
       setNewFull(false)
+      commentLogRef.current = null
+      setCommentLog(null)
     } catch (e) {
       showNotice(t('workshop.commentFailed') + e.message)
     } finally {
@@ -811,7 +812,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
 
   const handleSubmitReply = async () => {
     const content = replyText.trim()
-    if (!content || !user || !replyTo || logUploading) return
+    if (!content || !user || !replyTo) return
 
     // parent_id 仍统一指向一楼（后端按 parent_id 取整楼回复）；
     // reply_to_id 记录"回复的是哪条消息"，前端据此还原成树
@@ -832,21 +833,12 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       return
     }
 
-    // 只有回复一楼时才允许把日志带进这次创建（楼中楼不出现按钮，后端也会拒绝）
-    const attachedLog = replyTargetIsTop && currentReplyLog
-      ? {
-        url: currentReplyLog.url,
-        size: currentReplyLog.size,
-        name: currentReplyLog.file_name,
-      }
-      : null
-
     setSubmitting(true)
     try {
       // 1. 先创建回复，pending 图片先用占位文本替代
       //    内容不再拼 "@昵称"：嵌套关系由 reply_to_id 表达，避免正文里出现冗余的提及
       const safeContent = stripPendingUrls(content)
-      const res = await api.add({ targetId, author_id: user.user_id, content: safeContent, parent_id: topId, reply_to_id: replyTo.parentId, log: attachedLog })
+      const res = await api.add({ targetId, author_id: user.user_id, content: safeContent, parent_id: topId, reply_to_id: replyTo.parentId })
       const replyId = res.data.comment_id
 
       // 2. 上传图片并替换占位符
@@ -871,7 +863,6 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
         author_id: user.user_id,
         created_at: t('workshop.justNow'),
         reply_to_id: replyTo.parentId,
-        log: res.data.log || null,
       }
       // 找到所属一楼，更新计数并把新回复追加到 rs.replies 末尾（保持正确顺序）
       setComments(prev => prev.map(c => {
@@ -896,9 +887,6 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
         },
       }))
       setReplyText('')
-      replyLogRef.current = null
-      setReplyLog(null)
-      replyToRef.current = null
       setReplyTo(null)
       setReplyFull(false)
     } catch (e) {
@@ -1157,7 +1145,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
     ? quotedReplyTarget.content.split('\n').map(line => `> ${line}`).join('\n')
     : null
 
-  const renderReplyForm = (target, allowLog = false) => (
+  const renderReplyForm = (target) => (
     <Card
       className={mergeClasses(styles.replyFormCard, isNarrow && replyFull && styles.composerFull)}
       id={`reply-form-${target.id}`}
@@ -1197,72 +1185,11 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
         maxLength={MAX_REPLY_LENGTH}
         onSubmit={() => { if (!submitting) handleSubmitReply() }}
       />
-      {allowLog && (
-        <div className={styles.logBox}>
-          {currentReplyLog ? (
-            <div className={styles.logAttached}>
-              <ArrowUpload24Regular style={{ flexShrink: 0 }} />
-              <div className={styles.logAttachedMain}>
-                <Text size={200} weight="semibold">
-                  {currentReplyLog.file_name || 'LogOutput.log'} · {formatBytes(currentReplyLog.size)}
-                </Text>
-                <Text size={100} className={styles.logInfoText}>
-                  {t('workshop.logUploadedAt', { time: currentReplyLog.uploaded_at })}
-                  {' · '}
-                  {t('workshop.logExpiresAt', { time: currentReplyLog.expires_at })}
-                </Text>
-              </div>
-              <Button
-                size="small"
-                appearance="subtle"
-                icon={<Dismiss24Regular />}
-                style={{ marginLeft: 'auto' }}
-                disabled={submitting}
-                onClick={discardReplyLog}
-              >
-                {t('workshop.logRemove')}
-              </Button>
-            </div>
-          ) : (
-            <div className={styles.logRow}>
-              <Button
-                size="small"
-                appearance="outline"
-                icon={<ArrowUpload24Regular />}
-                disabled={submitting || logUploading || !!logCheckError || !logInfo?.exists || logInfo.size > MAX_GAME_LOG_BYTES}
-                onClick={handleUploadLog}
-              >
-                {logUploading
-                  ? t('workshop.logUploading', { percent: Math.round(logProgress * 100) })
-                  : t('workshop.logAttach')}
-              </Button>
-              <Text
-                size={100}
-                className={
-                  logCheckError || (logInfo && (!logInfo.exists || logInfo.size > MAX_GAME_LOG_BYTES))
-                    ? styles.logWarn
-                    : styles.logInfoText
-                }
-              >
-                {logCheckMessage()}
-              </Text>
-            </div>
-          )}
-          <Text size={100} className={styles.logInfoText}>
-            {t('workshop.logPolicyHint')}
-          </Text>
-          {logUploadMessage && (
-            <Text size={100} className={styles.logWarn}>
-              {t('workshop.logUploadFailed')}{logUploadMessage}
-            </Text>
-          )}
-        </div>
-      )}
       <div className={mergeClasses(styles.submitRow, isNarrow && replyFull && styles.submitRowFull)}>
         <Button
           appearance="primary" icon={<Send24Regular />}
           style={{ minWidth: '140px', height: '36px', padding: '0 16px' }}
-          disabled={!replyText.trim() || submitting || logUploading}
+          disabled={!replyText.trim() || submitting}
           onClick={handleSubmitReply}
         >
           {t('workshop.reply')}
@@ -1472,13 +1399,83 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
             }}
             placeholder={t('workshop.commentPlaceholder')}
             maxLength={MAX_COMMENT_LENGTH}
-            onSubmit={() => { if (!submitting) handleSubmitComment() }}
+            onSubmit={() => { if (!submitting && !logUploading) handleSubmitComment() }}
           />
+          {enableLogAttach && (
+            <div className={styles.logBox}>
+              {commentLog ? (
+                <div className={styles.logAttached}>
+                  <ArrowUpload24Regular style={{ flexShrink: 0 }} />
+                  <div className={styles.logAttachedMain}>
+                    <Text size={200} weight="semibold">
+                      {commentLog.file_name || 'LogOutput.log'} · {formatBytes(commentLog.size)}
+                    </Text>
+                    <Text size={100} className={styles.logInfoText}>
+                      {t('workshop.logUploadedAt', { time: commentLog.uploaded_at })}
+                      {' · '}
+                      {t('workshop.logExpiresAt', { time: commentLog.expires_at })}
+                    </Text>
+                  </div>
+                  <Button
+                    size="small"
+                    appearance="subtle"
+                    icon={<Dismiss24Regular />}
+                    style={{ marginLeft: 'auto' }}
+                    disabled={submitting}
+                    onClick={discardCommentLog}
+                  >
+                    {t('workshop.logRemove')}
+                  </Button>
+                </div>
+              ) : (
+                <div className={styles.logRow}>
+                  <Button
+                    size="small"
+                    appearance="outline"
+                    icon={<ArrowUpload24Regular />}
+                    disabled={submitting || logUploading || !!logCheckError || !logInfo?.exists || logInfo.size > MAX_GAME_LOG_BYTES}
+                    onClick={handleUploadLog}
+                  >
+                    {logUploading
+                      ? t('workshop.logUploading', { percent: Math.round(logProgress * 100) })
+                      : t('workshop.logAttach')}
+                  </Button>
+                  <Text
+                    size={100}
+                    className={
+                      logCheckError || (logInfo && (!logInfo.exists || logInfo.size > MAX_GAME_LOG_BYTES))
+                        ? styles.logWarn
+                        : styles.logInfoText
+                    }
+                  >
+                    {logCheckMessage()}
+                  </Text>
+                  <Button
+                    size="small"
+                    appearance="subtle"
+                    icon={<ArrowSync24Regular />}
+                    disabled={logUploading}
+                    onClick={() => setLogInspectNonce(n => n + 1)}
+                  >
+                    {t('workshop.logRecheck')}
+                  </Button>
+                </div>
+              )}
+              <Text size={100} className={styles.logInfoText}>
+                {t('workshop.logPolicyHint')}
+              </Text>
+              {logUploadError && (
+                <Text size={100} className={styles.logWarn}>
+                  {t('workshop.logUploadFailed')}{logUploadError}
+                </Text>
+              )}
+            </div>
+          )}
           <div className={mergeClasses(styles.submitRow, isNarrow && newFull && styles.submitRowFull)}>
             <Button
               appearance="primary" icon={<Send24Regular />}
               style={{ minWidth: '140px', height: '36px', padding: '0 16px' }}
-              disabled={!newComment.trim() || submitting}
+              disabled={!newComment.trim() || submitting || logUploading}
               onClick={handleSubmitComment}
             >
               {submitting ? t('workshop.sending') : t('workshop.send')}
@@ -1559,6 +1556,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
                         <MarkdownContent markdown={c.content} onImageClick={lightbox.open} />
                       )}
                     </div>
+                    {c.log && <LogAttachment log={c.log} />}
 
                     {/* 一楼操作 */}
                     <div className={styles.actions}>
@@ -1611,7 +1609,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
                     </div>
 
                     {/* 一楼的回复输入框：就地开在一楼正文下面 */}
-                    {replyTo?.parentId === c.id && renderReplyForm(c, enableLogAttach)}
+                    {replyTo?.parentId === c.id && renderReplyForm(c)}
                   </div>
 
                   {/* ── 树状楼中楼 ── */}

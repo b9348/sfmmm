@@ -660,6 +660,7 @@
     "logUploading": "アップロード中 {{percent}}%",
     "logRemove": "削除",
     "logChecking": "ログファイルを確認中...",
+    "logRecheck": "再確認",
     "logFileInfo": "{{path}}（{{size}}、最終更新 {{time}}）をアップロードします",
     "logMissing": "{{path}} が見つかりません。ゲームを一度起動して生成してください。",
     "logTooLarge": "ログが 2 MB を超えています（現在 {{size}}）。ログを整理して再試行してください。",
