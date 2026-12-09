@@ -146,13 +146,8 @@ jobs:
       - name: Cache Rust
         uses: actions/cache@v4
         with:
-          # 故意不缓存 ~/.cargo/registry/src：tauri crate 的 Android 库会在该目录里就地跑
-          # Gradle 构建，build/ 下的 Kotlin 增量缓存跨 runner 复用后，插件 build 脚本整目录
-          # 复制 tauri-api 时会与 Gradle 的清理撞车（failed to copy tauri-api … os error 2）。
-          # 只保留下载缓存与索引，源码按需重新解包。
           path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
+            ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
           key: ${{ runner.os }}-cargo-android-${{ hashFiles('src-tauri/Cargo.lock') }}
@@ -217,17 +212,17 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          # 上游 tauri-build 的时序问题：tauri crate 的 Android 库就地 Gradle 构建在
+          # 上游 tauri-build 的时序问题：tauri crate 的 Android 库会就地 Gradle 构建在
           # ~/.cargo/registry/src 里，各插件 build 脚本再把整个 mobile/android 目录
-          # （含 build/ 产物）复制给插件工程；复制到一半 Gradle 清理 Kotlin 增量缓存，
-          # 就会报 "failed to copy tauri-api … No such file or directory (os error 2)"。
-          # 构建前清掉这些目录，失败后再清理重试一次。
-          clean_tauri_android() {
+          # （含 build/ 里的 Kotlin 增量缓存）复制给插件工程；复制到一半 Gradle 恰好清理
+          # 这些缓存，就报 "failed to copy tauri-api … No such file or directory (os error 2)"。
+          # 只清 tauri crate 的 build/（插件工程不需要它），失败后再清一次重试。
+          # 注意不要动插件的 android/.tauri：cargo 认为插件 build 脚本已是最新时不会重跑，
+          # 目录被删掉后 Gradle 会找不到 :tauri-api 工程。
+          clean_tauri_build() {
             rm -rf ~/.cargo/registry/src/*/tauri-*/mobile/android/build
-            rm -rf ~/.cargo/registry/src/*/tauri-plugin-*/android/.tauri
-            rm -rf src-tauri/gen/android/app/build
           }
-          clean_tauri_android
+          clean_tauri_build
           for attempt in 1 2; do
             if pnpm tauri android build --apk --target aarch64; then
               exit 0
@@ -237,7 +232,7 @@ jobs:
               exit 1
             fi
             echo "::warning::Android 构建第 ${attempt} 次失败，清理中间产物后重试"
-            clean_tauri_android
+            clean_tauri_build
             sleep 5
           done
 
