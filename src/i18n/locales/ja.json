@@ -400,7 +400,29 @@
     "bepInExManualHintLink": "こちらから作者の公式サイトにアクセス",
     "bepInExManualHint2": "し、「BepInEx Unity (IL2CPP) for Windows (x64) games」を選択してダウンロードしてください。ダウンロード後、アーカイブの中身をゲームのルートディレクトリ（BepInEx フォルダと同じ階層）に直接展開してください。アーカイブ名のフォルダを追加で作成しないでください。",
     "bepInExVersionMismatch": "BepInEx フレームワークの更新が利用可能です（現在 {{current}}、推奨 {{recommended}}）。SFMMM 推奨バージョンへの更新をおすすめします。下のボタンはすべて同じ SFMMM 推奨バージョンの BepInEx フレームワークの異なるダウンロード元です。ネットワークエラーが発生した場合はダウンロード元のボタンを切り替えてください。すべてをダウンロードする必要はありません。いずれか 1 つを選べば十分です",
-    "bepInExSelfUpdateLink": "BepInEx Unity (IL2CPP) for Windows (x64) games をダウンロードして更新することもできます"
+    "bepInExSelfUpdateLink": "BepInEx Unity (IL2CPP) for Windows (x64) games をダウンロードして更新することもできます",
+    "updateCenter": {
+      "button": "MOD 更新",
+      "title": "MOD 更新",
+      "checking": "更新を確認中…",
+      "checkNow": "今すぐ確認",
+      "lastChecked": "前回の確認：{{time}}",
+      "neverChecked": "未確認",
+      "updatesTab": "更新あり {{count}}",
+      "ignoredTab": "無視中 {{count}}",
+      "emptyUpdates": "更新可能な MOD はありません",
+      "emptyIgnored": "無視中の更新はありません",
+      "view": "表示",
+      "ignoreVersion": "このバージョンを無視",
+      "ignoreMod": "この MOD を無視",
+      "unignore": "無視を解除",
+      "ignoredMod": "この MOD は無視中",
+      "ignoredVersion": "バージョン v{{version}} を無視中",
+      "installed": "インストール済み v{{version}}",
+      "unignoreAll": "すべて解除",
+      "error": "更新確認に失敗：{{msg}}",
+      "close": "閉じる"
+    }
   },
   "saves": {
     "openFolder": "セーブフォルダを開く",

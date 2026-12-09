@@ -400,7 +400,29 @@
     "bepInExManualHintLink": "点此访问作者原网站",
     "bepInExManualHint2": "，选择「BepInEx Unity (IL2CPP) for Windows (x64) games」下载。下载后请将压缩包中的内容直接解压到游戏根目录（BepInEx 文件夹所在目录），不要额外创建压缩包名的文件夹。",
     "bepInExVersionMismatch": "检测到 BepInEx 框架有可用更新（当前 {{current}}，推荐 {{recommended}}），建议更新至 SFMMM 推荐版本。下方按钮均为 BepInEx 框架推荐版本的不同下载点, 如遇网络错误可更换下载源按钮. 无需全部下载, 任选其一即可",
-    "bepInExSelfUpdateLink": "作者官网下载 BepInEx Unity (IL2CPP) for Windows (x64) games 进行更新"
+    "bepInExSelfUpdateLink": "作者官网下载 BepInEx Unity (IL2CPP) for Windows (x64) games 进行更新",
+    "updateCenter": {
+      "button": "模组更新",
+      "title": "模组更新",
+      "checking": "正在检查更新…",
+      "checkNow": "立即检查",
+      "lastChecked": "上次检查：{{time}}",
+      "neverChecked": "尚未检查",
+      "updatesTab": "可更新 {{count}}",
+      "ignoredTab": "已忽略 {{count}}",
+      "emptyUpdates": "没有可更新的模组",
+      "emptyIgnored": "没有被忽略的更新",
+      "view": "查看",
+      "ignoreVersion": "忽略此版本",
+      "ignoreMod": "忽略此模组",
+      "unignore": "解除忽略",
+      "ignoredMod": "已忽略此模组",
+      "ignoredVersion": "已忽略版本 v{{version}}",
+      "installed": "已安装 v{{version}}",
+      "unignoreAll": "全部解除",
+      "error": "检查更新失败：{{msg}}",
+      "close": "关闭"
+    }
   },
   "saves": {
     "openFolder": "打开存档目录",

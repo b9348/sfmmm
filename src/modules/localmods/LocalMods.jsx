@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { TabList, Tab, makeStyles, tokens } from '@fluentui/react-components'
+import { Badge, Button, TabList, Tab, Tooltip, makeStyles, tokens } from '@fluentui/react-components'
 import {
+  ArrowSync24Regular,
   BoxMultiple24Regular,
   Folder24Regular,
   DocumentFolder24Regular,
@@ -11,6 +12,9 @@ import { MissionFolder } from '../missions'
 import { SaveManagement } from '../saves'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { NarrowMenuButton } from '../../components/common/NarrowMenuButton'
+import { useUpdateCenter } from '../../contexts/UpdateCenterContext'
+import { formatBadge, tabForCategory } from '../../utils/updateBadge'
+import { UpdateCenterDialog } from './UpdateCenterDialog'
 
 const useStyles = makeStyles({
   root: {
@@ -47,6 +51,9 @@ const useStyles = makeStyles({
       backgroundColor: 'transparent',
     },
   },
+  updateButton: {
+    flexShrink: 0,
+  },
   content: {
     flex: 1,
     minHeight: 0,
@@ -62,6 +69,8 @@ const SUBFOLDER_BY_TAB = {
   v2: 'CustomMissions2',
 }
 
+const PAGE_STALE_MS = 15 * 60_000
+
 /**
  * 本地模组页：内部 TabList 收纳 [模组, v1, v2] 三个 tab，
  * 与创意工坊页同构（hash 路由 #/localmods/<tab>，侧边栏分组子菜单联动）。
@@ -72,6 +81,8 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
   const styles = useStyles()
   // 窄屏（≈移动端宽度）：页签去掉图标并用 small 尺寸，四个页签在 375px 下能排满一行
   const isNarrow = useMediaQuery('(max-width: 768px)')
+  const { counts, refresh, checking } = useUpdateCenter()
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
 
   // 从 URL hash 恢复 tab（Ctrl+R 刷新后保持）
   const getInitialTab = () => {
@@ -89,6 +100,20 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
   const handleTabSelect = (_, d) => {
     setSubTab(d.value)
     window.location.hash = `#/localmods/${d.value}`
+  }
+
+  const openUpdateCenter = () => {
+    setUpdateDialogOpen(true)
+    // 手动入口不受 3 小时周期限制；Provider 内部仍做 10 秒去抖与单飞。
+    refresh({ force: true, reason: 'manual' })
+  }
+
+  const handleViewUpdate = (item) => {
+    const tab = tabForCategory(item.category)
+    setSubTab(tab)
+    setFocusModKey(item.modKey)
+    window.location.hash = `#/localmods/${tab}?mod=${encodeURIComponent(item.modKey)}`
+    setUpdateDialogOpen(false)
   }
 
   // 初始化时同步一次 hash（可能被其他组件覆盖）
@@ -120,6 +145,11 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [subTab])
 
+  // 进入/切到本地模组页：距上次成功超过 15 分钟才检查；Provider 另有 60 秒最小间隔。
+  useEffect(() => {
+    refresh({ reason: 'page', staleAfter: PAGE_STALE_MS })
+  }, [refresh, subTab])
+
   return (
     <div className={styles.root}>
       <div className={styles.tabsRow}>
@@ -136,6 +166,21 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
           <Tab value="v2" icon={isNarrow ? undefined : <DocumentFolder24Regular />}>{t('nav.v2')}</Tab>
           <Tab value="saves" icon={isNarrow ? undefined : <Save24Regular />}>{t('nav.saves')}</Tab>
         </TabList>
+        <Tooltip content={t('mods.updateCenter.button')} relationship="label">
+          <Button
+            className={styles.updateButton}
+            size={isNarrow ? 'small' : 'medium'}
+            appearance="subtle"
+            icon={<ArrowSync24Regular />}
+            disabled={checking}
+            onClick={openUpdateCenter}
+          >
+            {!isNarrow && t('mods.updateCenter.button')}
+            {counts.total > 0 && (
+              <Badge appearance="filled" color="brand" size="small">{formatBadge(counts.total)}</Badge>
+            )}
+          </Button>
+        </Tooltip>
       </div>
 
       <div className={styles.content}>
@@ -151,6 +196,12 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
           />
         )}
       </div>
+
+      <UpdateCenterDialog
+        open={updateDialogOpen}
+        onOpenChange={setUpdateDialogOpen}
+        onViewMod={handleViewUpdate}
+      />
     </div>
   )
 }

@@ -392,6 +392,32 @@ pub fn all() -> Vec<Migration> {
             );",
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 27,
+            description: "create_mod_update_center_tables",
+            // 更新中心只落本地：忽略记录是设备级，快照用于离线/启动先渲染角标。
+            // 快照以 mod_key 单主键，因为一个模组只检查一条记录（主表语言），
+            // 换语言时不会残留旧语言的 latest_version。
+            sql: "CREATE TABLE IF NOT EXISTS mod_update_ignores (
+                mod_key TEXT NOT NULL,
+                scope TEXT NOT NULL CHECK (scope IN ('version', 'mod')),
+                ignored_version TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (mod_key, scope)
+            );
+            CREATE TABLE IF NOT EXISTS mod_update_snapshots (
+                mod_key TEXT PRIMARY KEY,
+                lang_code TEXT NOT NULL DEFAULT '',
+                latest_version TEXT NOT NULL DEFAULT '',
+                latest_file_hash TEXT NOT NULL DEFAULT '',
+                display_name TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                rating_avg REAL NOT NULL DEFAULT 0,
+                rating_count INTEGER NOT NULL DEFAULT 0,
+                checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );",
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

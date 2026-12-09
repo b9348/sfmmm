@@ -44,6 +44,8 @@ import { useLegacyAccount } from '../../contexts/LegacyAccountContext'
 import { BOTTOM_TOASTER_ID } from '../common/bottomToast'
 import { useUserNav } from '../../contexts/useUserNav'
 import { useNotification } from '../../contexts/NotificationContext'
+import { useUpdateCenter } from '../../contexts/UpdateCenterContext'
+import { formatBadge } from '../../utils/updateBadge'
 import { useV2PrereqNotice } from '../../contexts/useV2PrereqNotice'
 import { usePlatform } from '../../hooks/usePlatform'
 import { getConfig } from '../../services/dbHelper'
@@ -70,6 +72,7 @@ export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, 
   const { dispatchToast } = useToastController(BOTTOM_TOASTER_ID)
   const { openUser } = useUserNav()
   const { unread, refreshUnread } = useNotification()
+  const { counts: updateCounts } = useUpdateCenter()
   // APK 分支：手机端纯社区模式，不提供本地模组/存档、启动游戏、订阅记录
   const { isMobile, isWindows } = usePlatform()
   // v2 前置版本提醒（启动游戏时触发，见 V2PrereqNoticeProvider）
@@ -119,12 +122,13 @@ export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, 
       value: 'localmods',
       label: t('nav.localmods'),
       icon: <BoxMultiple24Regular />,
+      badge: formatBadge(updateCounts.total),
       // 子菜单收纳本地模组 tab（mods/v1/v2/saves），
       // 与 LocalMods 页面 hash 路由 #/localmods/<tab> 对齐
       children: [
-        { value: 'localmods:mods', label: t('nav.mods'), icon: <Library24Regular /> },
-        { value: 'localmods:v1', label: t('nav.v1'), icon: <Braces24Regular /> },
-        { value: 'localmods:v2', label: t('nav.v2'), icon: <Code24Regular /> },
+        { value: 'localmods:mods', label: t('nav.mods'), icon: <Library24Regular />, badge: formatBadge(updateCounts.mods) },
+        { value: 'localmods:v1', label: t('nav.v1'), icon: <Braces24Regular />, badge: formatBadge(updateCounts.v1) },
+        { value: 'localmods:v2', label: t('nav.v2'), icon: <Code24Regular />, badge: formatBadge(updateCounts.v2) },
         { value: 'localmods:saves', label: t('nav.saves'), icon: <Save24Regular /> },
       ],
     }]),

@@ -30,6 +30,7 @@ import { UserNavProvider } from './contexts/UserNavProvider.jsx'
 import { V2PrereqNoticeProvider } from './contexts/V2PrereqNoticeProvider.jsx'
 import { OverwriteConfirmProvider } from './contexts/OverwriteConfirmProvider.jsx'
 import { NotificationProvider } from './contexts/NotificationContext'
+import { UpdateCenterProvider } from './contexts/UpdateCenterContext.jsx'
 import { AnnouncementProvider } from './contexts/AnnouncementContext.jsx'
 import { DownloadCenterProvider } from './contexts/DownloadCenterProvider.jsx'
 import { DownloadStatusBar } from './components/common/DownloadStatusBar'
@@ -650,6 +651,7 @@ function App() {
         <V2PrereqNoticeProvider>
           <OverwriteConfirmProvider>
             <NotificationProvider>
+              <UpdateCenterProvider enabled={!isMobile}>
               <AnnouncementProvider>
                 {/* 下载中心必须挂在所有页面之上：进度数据源是全局事件，
                     任何页面进出都只是换消费者，任务本身不随组件卸载消失 */}
@@ -711,6 +713,7 @@ function App() {
                 </div>
               </DownloadCenterProvider>
               </AnnouncementProvider>
+              </UpdateCenterProvider>
             </NotificationProvider>
           </OverwriteConfirmProvider>
         </V2PrereqNoticeProvider>
