@@ -9,6 +9,7 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getDb } from '../services/dbHelper'
+import { bestEffort, runTask } from '../services/appError'
 import {
   deleteIgnore,
   clearIgnores as clearIgnoreRows,
@@ -157,9 +158,10 @@ export function UpdateCenterProvider({ children, enabled = true }) {
     return { items }
   }, [])
 
-  const loadAll = useCallback(async ({ initial = false } = {}) => {
-    if (!enabled) return null
-    try {
+  const loadAll = useCallback(({ initial = false } = {}) => {
+    if (!enabled) return Promise.resolve(null)
+    // IIFE + finally：收尾动作跟着整段流程走，失败照常抛给调用方，这里不吞
+    return (async () => {
       const [{ mainRows, fileRows }, ignoreRows, snapshotRows] = await Promise.all([
         loadInstalledRows(),
         initial ? loadIgnoreRows() : Promise.resolve(null),
@@ -172,9 +174,9 @@ export function UpdateCenterProvider({ children, enabled = true }) {
         setIgnoredMods(ignores.ignoredMods)
       }
       return applyLocal(mainRows, fileRows, snapshotRows)
-    } finally {
+    })().finally(() => {
       if (initial) setLoading(false)
-    }
+    })
   }, [applyLocal, enabled])
 
   const scheduleRetry = useCallback(() => {
@@ -200,12 +202,12 @@ export function UpdateCenterProvider({ children, enabled = true }) {
     for (const [modKey, ignored] of ignoredMap) {
       const latest = latestMap.get(modKey) || ''
       if (latest && compareSemver(latest, ignored) > 0) {
-        try {
+        // 清理失败只影响"忽略记录还在"，不影响本次检查结果
+        // 包一层 async 箭头，避免 deleteIgnore 未来改成返回 null 时被误判为失败
+        const ok = await bestEffort(async () => {
           await deleteIgnore(modKey, 'version')
-          removed.push(modKey)
-        } catch (e) {
-          console.warn('[update-center] 清理过期忽略版本失败:', modKey, e)
-        }
+        }, `清理忽略版本 ${modKey}`)
+        if (ok !== null) removed.push(modKey)
       }
     }
     if (removed.length) {
@@ -316,11 +318,7 @@ export function UpdateCenterProvider({ children, enabled = true }) {
           rating_count: update.rating_count || 0,
         }
       })
-      try {
-        await saveSnapshots(snapshotRecords)
-      } catch (e) {
-        console.warn('[update-center] 写入快照失败:', e)
-      }
+      await bestEffort(saveSnapshots(snapshotRecords), '写入更新快照')
 
       await pruneIgnoredVersions(cloudMap, ignoredVersionsRef.current)
 
@@ -365,15 +363,13 @@ export function UpdateCenterProvider({ children, enabled = true }) {
     lastAttemptRef.current = now
     const promise = runCheck(reason)
     inFlightRef.current = promise
-    try {
-      await promise
-    } finally {
+    await promise.finally(() => {
       if (inFlightRef.current === promise) inFlightRef.current = null
       if (pendingRerunRef.current) {
         pendingRerunRef.current = false
         setTimeout(() => refreshRef.current?.({ force: true, reason: 'rerun' }), 0)
       }
-    }
+    })
   }, [enabled, runCheck])
 
   useEffect(() => {
@@ -458,12 +454,11 @@ export function UpdateCenterProvider({ children, enabled = true }) {
     const unsubscribe = subscribeModInstallChanged(() => {
       if (timer) clearTimeout(timer)
       timer = setTimeout(async () => {
-        try {
+        // 批量安装后的重读失败不打扰用户：下一次检查会自己补上
+        await bestEffort(async () => {
           await loadAll({ initial: false })
           refreshRef.current?.({ force: true, reason: 'install' })
-        } catch (e) {
-          console.warn('[update-center] 安装后刷新失败:', e)
-        }
+        }, '安装后刷新')
       }, INSTALL_DEBOUNCE_MS)
     })
     return () => {
@@ -540,10 +535,10 @@ export function UpdateCenterProvider({ children, enabled = true }) {
   const ignoreVersion = useCallback(async (modKey, version) => {
     const normalized = normalizeVersion(version)
     if (!modKey || !normalized) return
-    try {
+    await runTask(async () => {
       await putIgnore(modKey, 'version', normalized)
       // 同一模组的「忽略模组」优先级更高；切到版本忽略时清掉旧的模组忽略。
-      await deleteIgnore(modKey, 'mod').catch(() => {})
+      await bestEffort(deleteIgnore(modKey, 'mod'), '清除旧的模组忽略')
       setIgnoredMods((prev) => {
         const next = new Set(prev)
         next.delete(modKey)
@@ -555,17 +550,14 @@ export function UpdateCenterProvider({ children, enabled = true }) {
         ignoredVersionsRef.current = next
         return next
       })
-    } catch (e) {
-      console.warn('[update-center] 忽略版本失败:', e)
-      setError(e?.message || String(e))
-    }
+    }, { silent: true, onError: (e) => setError(e?.message || String(e)) })
   }, [])
 
   const ignoreMod = useCallback(async (modKey) => {
     if (!modKey) return
-    try {
+    await runTask(async () => {
       await putIgnore(modKey, 'mod', '')
-      await deleteIgnore(modKey, 'version').catch(() => {})
+      await bestEffort(deleteIgnore(modKey, 'version'), '清除旧的版本忽略')
       setIgnoredVersions((prev) => {
         const next = new Map(prev)
         next.delete(modKey)
@@ -577,15 +569,12 @@ export function UpdateCenterProvider({ children, enabled = true }) {
         next.add(modKey)
         return next
       })
-    } catch (e) {
-      console.warn('[update-center] 忽略模组失败:', e)
-      setError(e?.message || String(e))
-    }
+    }, { silent: true, onError: (e) => setError(e?.message || String(e)) })
   }, [])
 
   const unignore = useCallback(async (modKey, scope = 'version') => {
     if (!modKey) return
-    try {
+    await runTask(async () => {
       await deleteIgnore(modKey, scope)
       if (scope === 'mod') {
         setIgnoredMods((prev) => {
@@ -601,24 +590,18 @@ export function UpdateCenterProvider({ children, enabled = true }) {
           return next
         })
       }
-    } catch (e) {
-      console.warn('[update-center] 解除忽略失败:', e)
-      setError(e?.message || String(e))
-    }
+    }, { silent: true, onError: (e) => setError(e?.message || String(e)) })
   }, [])
 
   const clearAllIgnores = useCallback(async () => {
-    try {
+    await runTask(async () => {
       await clearIgnoreRows()
       const emptyVersions = new Map()
       const emptyMods = new Set()
       ignoredVersionsRef.current = emptyVersions
       setIgnoredVersions(emptyVersions)
       setIgnoredMods(emptyMods)
-    } catch (e) {
-      console.warn('[update-center] 全部解除忽略失败:', e)
-      setError(e?.message || String(e))
-    }
+    }, { silent: true, onError: (e) => setError(e?.message || String(e)) })
   }, [])
 
   const value = useMemo(() => ({

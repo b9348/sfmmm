@@ -12,74 +12,12 @@ import { makeCacheKey, readRequestCache, readRequestCacheIgnoringDevice, writeRe
 import { dbRequestStart, dbRequestEnd } from './netStatus'
 
 // ── 错误辅助 ──
+// 归一化、文案、连通性判定统一在 services/appError.js，
+// 这里只按既有名字转出，避免页面层为了拿文案再拆一次 import。
+import { normalizeError, isConnectivityError, describeError } from './appError'
 
-function extractError(e) {
-  if (typeof e === 'string') return e
-  if (e?.message) return e.message
-  return String(e)
-}
-
-// 后端错误类别前缀：`[DBERR:<CODE>] <人类可读信息>`（见 src-tauri/src/db.rs）
-// 前端据此展示差异化提示，而不是把原始错误串直接抛给用户
-const DBERR_RE = /^\[DBERR:([A-Z_]+)\]\s*/
-
-/**
- * 解析错误，返回 { code, message }。
- * 兼容两种输入：已结构化的 Error（读 dbErrorCode）与原始错误串（解析前缀）。
- * code 为 null 表示非结构化错误（如前端自身超时兜底）。
- */
-function parseDbError(raw) {
-  // dbCall 抛出的 Error 已剥离前缀，类别存在 dbErrorCode 上
-  if (raw && typeof raw === 'object' && raw.dbErrorCode !== undefined) {
-    return { code: raw.dbErrorCode, message: raw.message }
-  }
-  const text = typeof raw === 'string' ? raw : extractError(raw)
-  const m = text.match(DBERR_RE)
-  if (!m) return { code: null, message: text }
-  return { code: m[1], message: text.replace(DBERR_RE, '') }
-}
-
-/**
- * 错误类别 → i18n key 映射。
- * 无类别（前端超时兜底等）走通用加载失败文案。
- */
-const DBERR_I18N_KEY = {
-  TOO_MANY_CONNECTIONS: 'errors.tooManyConnections',
-  QUEUE_TIMEOUT: 'errors.serverBusy',
-  QUERY_TIMEOUT: 'errors.queryTimeout',
-  POOL_BUSY: 'errors.serverBusy',
-  AUTH_FAILED: 'errors.authFailed',
-  CLIENT_PUBLISH_OUTDATED: 'errors.clientPublishOutdated',
-  NETWORK: 'errors.network',
-}
-
-// 可视为「云端暂时不可达」的错误类别：这些情况下允许业务层用列表缓存补详情
-const CONNECTIVITY_CODES = new Set([
-  'TOO_MANY_CONNECTIONS', 'QUEUE_TIMEOUT', 'QUERY_TIMEOUT', 'POOL_BUSY', 'OFFLINE_DEV', 'NETWORK',
-])
-
-export function isConnectivityError(raw) {
-  // 前端兜底超时没有错误类别，但同样说明云端这次没能返回，允许业务层用缓存补详情
-  if (raw && typeof raw === 'object' && raw.isTimeout) return true
-  const { code } = parseDbError(raw)
-  return !!code && CONNECTIVITY_CODES.has(code)
-}
-
-/**
- * 把错误转成面向用户的提示文案（已翻译）。
- * 翻译缺失时退回后端原始信息，不露出 i18n key。
- * @param {string|Error} raw 原始错误串或 dbCall 抛出的 Error
- * @param {(k: string) => string} [t] i18n 翻译函数；省略则返回剥前缀后的原文
- */
-export function formatDbError(raw, t) {
-  const { code, message } = parseDbError(raw)
-  const key = code && DBERR_I18N_KEY[code]
-  if (key && t) {
-    const translated = t(key)
-    if (translated && translated !== key) return translated
-  }
-  return message
-}
+export { isConnectivityError }
+export const formatDbError = describeError
 
 // ── 通用请求包装 ──
 
@@ -196,7 +134,7 @@ function dispatchCacheInvalidated(command, families) {
 
 export function notifyClientOutdated(raw) {
   if (typeof window === 'undefined') return
-  const { code, message } = parseDbError(raw)
+  const { code, message } = normalizeError(raw)
   if (code !== 'CLIENT_OUTDATED') return
   // 事件可能早于 App 根节点的监听 effect，保留一份快照供弹窗挂载时补读。
   clientOutdatedDetail = { message }
@@ -320,7 +258,7 @@ export async function dbCall(command, args = {}, mapResult, opts = {}) {
       // 网络指示灯不应因此变红，否则会把“版本过旧”误导成“服务器挂了”。
       // 发布门禁 403 CLIENT_PUBLISH_OUTDATED 同理：这是服务端策略明确拒绝，
       // 也不是网络层失败。
-      const { code } = parseDbError(e)
+      const { code } = normalizeError(e)
       dbRequestEnd(code === 'CLIENT_OUTDATED' || code === 'CLIENT_PUBLISH_OUTDATED')
       notifyClientOutdated(e)
       throw e
@@ -360,8 +298,7 @@ export async function dbCall(command, args = {}, mapResult, opts = {}) {
         return finalize({ ...hit.payload, __fromCache: true, __cachedAt: hit.cachedAt })
       }
     }
-    const raw = extractError(e)
-    const { code, message } = parseDbError(raw)
+    const { code, message } = normalizeError(e)
     // message 已剥离 [DBERR:*] 前缀，现有所有 e.message 消费点（alert / setError）
     // 都不会露出内部协议标记；类别另存 dbErrorCode 供 UI 做差异化翻译与分支
     const error = new Error(message)
@@ -371,7 +308,7 @@ export async function dbCall(command, args = {}, mapResult, opts = {}) {
     if (code === 'AUTH_FAILED' && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('sfmmm:auth-expired'))
     }
-    if (code === 'CLIENT_OUTDATED') notifyClientOutdated(raw)
+    if (code === 'CLIENT_OUTDATED') notifyClientOutdated(e)
     throw error
   }
 }

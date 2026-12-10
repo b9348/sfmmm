@@ -927,8 +927,11 @@
     "confirmClearRating": "清除评分",
     "likedHint": "你已赞过",
     "unlikedHint": "尚未点赞",
+    "rateFailed": "评分失败：",
+    "unrateFailed": "取消评分失败：",
     "applyToEdit": "申请编辑",
     "applyReasonPlaceholder": "请说明申请编辑的原因...",
+    "applyFailed": "申请提交失败：",
     "submit": "提交",
     "cancelDownload": "取消下载",
     "downloadCancelled": "已取消下载"
@@ -1089,6 +1092,7 @@
     "quit": "退出应用"
   },
   "errors": {
+    "operationFailed": "操作失败",
     "tooManyConnections": "服务器连接数已满，请稍后重试",
     "serverBusy": "服务器繁忙，请刷新重试",
     "queryTimeout": "数据库响应超时，请刷新重试",

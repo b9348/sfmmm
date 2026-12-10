@@ -8,7 +8,7 @@ import { selectModFiles, selectModFolders } from '../../../hooks/useFileSelectio
 import { runReplaceFlow } from '../runReplaceFlow'
 import { compareSemver, applyPublishedVersions } from '../modDetail/modFileUtils'
 import { getGamePath } from '../../../services/dbHelper'
-import { localizeError } from '../../../utils/localizeError'
+import { localizeError } from '../../../services/appError'
 import { LANGUAGES } from '../../../i18n/languages'
 import { MAX_PLAIN_MOD_FILE_BYTES } from '../../../services/modFileLimits'
 import JSZip from 'jszip'

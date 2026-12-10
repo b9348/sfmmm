@@ -6,7 +6,7 @@ import {
   Dialog, DialogSurface, DialogBody, DialogTitle,
   DialogContent, DialogTrigger, DialogActions, Textarea, Select, Checkbox,
   Menu, MenuTrigger, MenuList, MenuItem, MenuPopover, mergeClasses,
-  Toast, ToastBody, ToastTitle, useToastController,
+  Toast, ToastTitle, useToastController,
 } from '@fluentui/react-components'
 import {
   ArrowLeft24Regular,
@@ -40,7 +40,8 @@ import { NoticeBar } from '../../components/common/NoticeBar'
 import { BOTTOM_TOASTER_ID, showBottomToast } from '../../components/common/bottomToast'
 import { RatingStarsInteractiveDisplay } from '../../components/common/RatingStars'
 import { LANGUAGES, LANG_LABELS } from '../../i18n/languages'
-import { localizeError } from '../../utils/localizeError'
+import { localizeError } from '../../services/appError'
+import { useAsyncAction } from '../../hooks/useAsyncAction'
 import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { usePlatform } from '../../hooks/usePlatform'
@@ -328,7 +329,6 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   const [confirmUninstall, setConfirmUninstall] = useState(false)
   // 强制删除（dev）：确认弹窗 + 删除中状态 + 错误提示
   const [confirmForceDelete, setConfirmForceDelete] = useState(false)
-  const [forceDeleting, setForceDeleting] = useState(false)
   // 强制删除结果提示：与讨论区/我的模组一致的全局右下角 Toaster
   const { dispatchToast } = useToastController(BOTTOM_TOASTER_ID)
   // 仅下载完成 toast：详情页与全局下载中心可能各自持有一条指向同一文件的 done
@@ -375,16 +375,13 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   const [applyOpen, setApplyOpen] = useState(false)
   const [applyScope, setApplyScope] = useState('lang_all')
   const [applyReason, setApplyReason] = useState('')
-  const [applying, setApplying] = useState(false)
   const [likeCount, setLikeCount] = useState(mod.like_count || 0)
   const [isLiked, setIsLiked] = useState(!!mod.is_liked)
-  const [likeBusy, setLikeBusy] = useState(false)
   // 灯箱预览：点击「详细说明」内嵌图片查看大图（与讨论区/评论区同模式）
   const lightbox = useImageLightbox()
   const [ratingAvg, setRatingAvg] = useState(mod.rating_avg || 0)
   const [ratingCount, setRatingCount] = useState(mod.rating_count || 0)
   const [myRating, setMyRating] = useState(mod.my_rating || 0)
-  const [ratingBusy, setRatingBusy] = useState(false)
   // 助推状态：与 likeCount 同一模式——先用列表/详情快照渲染，接口回流后覆盖。
   // 复用讨论区那套 BoostPanel（样式/交互/头像弹资料都在组件内），这里只管数据与提交。
   const [boosts, setBoosts] = useState(Array.isArray(mod.boosts) ? mod.boosts : [])
@@ -435,27 +432,22 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
     setMyBoost(mod.my_boost || null)
   }, [mod])
 
-  const handleLikeToggle = async () => {
-    if (likeBusy) return
-    setLikeBusy(true)
-    try {
-      if (isLiked) {
-        const res = await unlikeMod(mod.id, deviceIdRef.current)
-        setLikeCount(res.like_count || Math.max((likeCount) - 1, 0))
-        setIsLiked(false)
-        removeLikedModFromCache(mod.id)
-      } else {
-        const res = await likeMod(mod.id, deviceIdRef.current)
-        setLikeCount(res.like_count || (likeCount + 1))
-        setIsLiked(true)
-        upsertLikedModToCache(mod)
-      }
-    } catch (e) {
-      console.error('Like toggle failed', e)
-    } finally {
-      setLikeBusy(false)
+  const [likeBusy, handleLikeToggle] = useAsyncAction(async () => {
+    if (isLiked) {
+      const res = await unlikeMod(mod.id, deviceIdRef.current)
+      setLikeCount(res.like_count || Math.max((likeCount) - 1, 0))
+      setIsLiked(false)
+      removeLikedModFromCache(mod.id)
+    } else {
+      const res = await likeMod(mod.id, deviceIdRef.current)
+      setLikeCount(res.like_count || (likeCount + 1))
+      setIsLiked(true)
+      upsertLikedModToCache(mod)
     }
-  }
+  }, {
+    // 点赞/取消点赞失败要明确提示：只留一条 console.error 等于失败静默
+    errorTitle: t('discussion.likeFailed'),
+  })
 
   // 助推：服务端只回计数，本地按「自己已助推」补齐气泡（作者信息来自当前登录用户），
   // 不整页重拉详情；离开/重新进入详情时以接口返回的 boosts 为准。
@@ -486,45 +478,34 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
     setBoostCount(res.boost_count ?? Math.max(boostCount - 1, 0))
   }
 
-  const handleRate = async (rating) => {
-    if (!user || ratingBusy || rating === myRating) return
-    setRatingBusy(true)
-    try {
-      const res = await rateMod(mod.id, user.user_id, rating)
-      setMyRating(res.my_rating || rating)
-      setRatingAvg(res.rating_avg ?? ratingAvg)
-      setRatingCount(res.rating_count ?? ratingCount)
-      upsertRatedModToCache({
-        ...mod,
-        mod_id: mod.id,
-        mod_key: mod.mod_key,
-        my_rating: res.my_rating || rating,
-        rating_avg: res.rating_avg ?? ratingAvg,
-        rating_count: res.rating_count ?? ratingCount,
-      }, user.user_id)
-    } catch (e) {
-      console.error('Rate failed', e)
-    } finally {
-      setRatingBusy(false)
-    }
-  }
+  const [ratePending, handleRate] = useAsyncAction(async (rating) => {
+    if (!user || rating === myRating) return
+    const res = await rateMod(mod.id, user.user_id, rating)
+    setMyRating(res.my_rating || rating)
+    setRatingAvg(res.rating_avg ?? ratingAvg)
+    setRatingCount(res.rating_count ?? ratingCount)
+    upsertRatedModToCache({
+      ...mod,
+      mod_id: mod.id,
+      mod_key: mod.mod_key,
+      my_rating: res.my_rating || rating,
+      rating_avg: res.rating_avg ?? ratingAvg,
+      rating_count: res.rating_count ?? ratingCount,
+    }, user.user_id)
+  }, { errorTitle: t('workshop.rateFailed') })
 
-  const handleUnrate = async () => {
-    if (!user || ratingBusy) return
-    setRatingBusy(true)
-    try {
-      const res = await unrateMod(mod.id, user.user_id)
-      setMyRating(0)
-      setRatingAvg(res.rating_avg ?? ratingAvg)
-      setRatingCount(res.rating_count ?? ratingCount)
-      // 撤评后与线上一致：从「评分记录」里移除，避免离线面板仍列出这个 mod
-      removeRatedModFromCache(mod.id, user.user_id)
-    } catch (e) {
-      console.error('Unrate failed', e)
-    } finally {
-      setRatingBusy(false)
-    }
-  }
+  const [unratePending, handleUnrate] = useAsyncAction(async () => {
+    if (!user) return
+    const res = await unrateMod(mod.id, user.user_id)
+    setMyRating(0)
+    setRatingAvg(res.rating_avg ?? ratingAvg)
+    setRatingCount(res.rating_count ?? ratingCount)
+    // 撤评后与线上一致：从「评分记录」里移除，避免离线面板仍列出这个 mod
+    removeRatedModFromCache(mod.id, user.user_id)
+  }, { errorTitle: t('workshop.unrateFailed') })
+
+  // 两个评分入口共用一个禁用态：拆成两个 useAsyncAction 后合并，行为与原来一致
+  const ratingBusy = ratePending || unratePending
 
   const userLang = (i18n.language || 'en').split('-')[0]
   const availableLangs = LANGUAGES.filter(l => mod.translations?.[l.value]?.instructions)
@@ -673,54 +654,37 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
 
   // 强制删除（dev）：先删图床物理文件，再由后端事务硬删除全部关联数据，成功后刷新列表并返回。
   // 结果用右下角 toast 提示；失败时先关掉确认弹窗再提示，避免 toast 被模态遮罩压住
-  const handleForceDelete = async () => {
-    setForceDeleting(true)
-    try {
-      await forceDeleteMod({ modId: mod.id, files: mod.files || [] })
-      setConfirmForceDelete(false)
-      dispatchToast(
-        <Toast>
-          <ToastTitle>
-            {t('workshop.deleteModSuccess', { name: mod.display_name || mod.mod_key || '' })}
-          </ToastTitle>
-        </Toast>,
-        { intent: 'success', timeout: 3000 },
-      )
-      onDeleted?.()
-      onBack?.()
-    } catch (e) {
-      setConfirmForceDelete(false)
-      dispatchToast(
-        <Toast>
-          <ToastTitle>{t('workshop.deleteModFailed')}</ToastTitle>
-          <ToastBody>{e?.message || String(e)}</ToastBody>
-        </Toast>,
-        { intent: 'error', timeout: 3000 },
-      )
-    } finally {
-      setForceDeleting(false)
-    }
-  }
+  const [forceDeleting, handleForceDelete] = useAsyncAction(async () => {
+    await forceDeleteMod({ modId: mod.id, files: mod.files || [] })
+    setConfirmForceDelete(false)
+    dispatchToast(
+      <Toast>
+        <ToastTitle>
+          {t('workshop.deleteModSuccess', { name: mod.display_name || mod.mod_key || '' })}
+        </ToastTitle>
+      </Toast>,
+      { intent: 'success', timeout: 3000 },
+    )
+    onDeleted?.()
+    onBack?.()
+  }, {
+    errorTitle: t('workshop.deleteModFailed'),
+    // 失败也先关确认弹窗再提示，避免 toast 被模态遮罩压住
+    onError: () => setConfirmForceDelete(false),
+  })
 
-  const handleApply = async () => {
+  const [applying, handleApply] = useAsyncAction(async () => {
     if (!user) return
-    setApplying(true)
-    try {
-      await submitApplication({
-        mod_id: mod.id,
-        user_id: user.user_id,
-        scope: applyScope,
-        reason: applyReason || null,
-      })
-      setApplyOpen(false)
-      setApplyReason('')
-      setApplyScope('lang_all')
-    } catch (e) {
-      console.error('Apply failed', e)
-    } finally {
-      setApplying(false)
-    }
-  }
+    await submitApplication({
+      mod_id: mod.id,
+      user_id: user.user_id,
+      scope: applyScope,
+      reason: applyReason || null,
+    })
+    setApplyOpen(false)
+    setApplyReason('')
+    setApplyScope('lang_all')
+  }, { errorTitle: t('workshop.applyFailed') })
 
   const handleInstall = async (file) => {
     // v2 前置版本过低提醒：安装动作不等待检测结果（fire-and-forget）

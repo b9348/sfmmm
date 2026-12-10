@@ -15,6 +15,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { listMods, getModDetail, getModForEdit, getDeviceId } from '../../services/workshopApi'
 import { formatDbError, isConnectivityError } from '../../services/dbCall'
+import { bestEffort, runTask } from '../../services/appError'
 import ModDetailPage from './ModDetailPage'
 import { useAuth } from '../../contexts/useAuth'
 import { useUserNav } from '../../contexts/useUserNav'
@@ -175,24 +176,24 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     if (!active) return
     let cancelled = false
     ;(async () => {
-      try {
-        const [seen, gamePath] = await Promise.all([
-          getConfig('v2_update_reminder_seen'),
-          getConfig('game_path'),
-        ])
-        if (cancelled || !gamePath || seen === '1') return
-        const { outdated, required } = await checkV2Prereq(gamePath.replace(/\\/g, '/'))
-        if (!cancelled && outdated) {
-          setV2Required(required)
-          setShowV2Update(true)
-        }
-      } catch { /* 检测失败静默，不打扰浏览 */ }
+      // V2 版本提醒只是辅助横幅：检测失败不该打扰浏览
+      const [seen, gamePath] = await bestEffort(Promise.all([
+        getConfig('v2_update_reminder_seen'),
+        getConfig('game_path'),
+      ]), '读取 V2 提醒配置') || []
+      if (cancelled || !gamePath || seen === '1') return
+      const { outdated, required } = await bestEffort(checkV2Prereq(gamePath.replace(/\\/g, '/')), 'V2 版本检测') || {}
+      if (!cancelled && outdated) {
+        setV2Required(required)
+        setShowV2Update(true)
+      }
     })()
     return () => { cancelled = true }
   }, [active])
   const dismissV2Update = useCallback(async () => {
     setShowV2Update(false)
-    try { await setConfig('v2_update_reminder_seen', '1') } catch { /* 记录失败仅影响静默 */ }
+    // 记录失败只影响下次是否再提醒，不值得提示
+    await bestEffort(setConfig('v2_update_reminder_seen', '1'), '记录 V2 提醒已读')
   }, [])
   const goUpdateV2 = useCallback(() => {
     setShowV2Update(false)
@@ -432,8 +433,19 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     }
     setLoading(true)
     setError('')
-    try {
-      const data = force ? await fetchFresh(p, keyword, cat, sort, order) : await fetchPage(p, keyword, cat, sort, order)
+    // 失败留给 AsyncView 的错误视图（需要保留 Error 对象的 dbErrorCode），所以 silent + onError
+    const data = await runTask(
+      () => (force ? fetchFresh(p, keyword, cat, sort, order) : fetchPage(p, keyword, cat, sort, order)),
+      {
+        silent: true,
+        onError: (e) => {
+          setError(e)
+          setMods([])
+          setListOfflineAt(null)
+        },
+      },
+    )
+    if (data) {
       setMods(data.mods || [])
       setTotal(data.total || 0)
       setPage(data.page || 1)
@@ -449,14 +461,8 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
           setListOfflineAt(null)
         })
       }
-    } catch (e) {
-      // 存 Error 对象而非 e.message：AsyncView 需要 dbErrorCode 做差异化翻译
-      setError(e)
-      setMods([])
-      setListOfflineAt(null)
-    } finally {
-      setLoading(false)
     }
+    setLoading(false)
   }, [search, sortBy, sortOrder, categoryFilter, peek, fetchPage, fetchFresh, prefetch])
 
   useEffect(() => {
@@ -470,29 +476,24 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   // 时间正/倒序持久化到 sqlite config 表（个性化浏览习惯，跨会话保持）
   useEffect(() => {
     const loadSortOrder = async () => {
-      try {
-        const value = await getConfig('workshop_browse_sort_order')
-        if (value === 'asc' || value === 'desc') {
-          const savedSort = savedBrowseSort
-          // 空值表示没有历史排序选择，不触发迁移，保留已持久化的方向偏好
-          const savedSortWasLegacy = savedSort !== '' && !BROWSE_SORT_VALUES.includes(savedSort)
-          const effectiveOrder = savedSortWasLegacy ? 'desc' : value
-          setSortOrder(effectiveOrder)
-          if (savedSortWasLegacy && value !== 'desc') {
-            // 旧排序值已归一化为「最近更新」，持久化的 asc 一并重置，
-            // 避免下次启动时又回到「最早在前」。
-            setConfig('workshop_browse_sort_order', 'desc').catch((e) => {
-              console.warn('[BrowseMods] 归一化时间排序方向失败:', e)
-            })
-          }
-          // 恢复的方向非默认时立即按该方向拉取：
-          // initialFetch 门控不会因 sortOrder 变化重拉，需显式请求才能让持久化偏好生效
-          if (effectiveOrder !== 'desc') {
-            fetchMods(1, search, categoryFilter, sortBy, effectiveOrder, { force: true })
-          }
+      // 排序偏好读不出来就按默认方向，不打扰浏览
+      const value = await bestEffort(getConfig('workshop_browse_sort_order'), '读取时间排序方向')
+      if (value === 'asc' || value === 'desc') {
+        const savedSort = savedBrowseSort
+        // 空值表示没有历史排序选择，不触发迁移，保留已持久化的方向偏好
+        const savedSortWasLegacy = savedSort !== '' && !BROWSE_SORT_VALUES.includes(savedSort)
+        const effectiveOrder = savedSortWasLegacy ? 'desc' : value
+        setSortOrder(effectiveOrder)
+        if (savedSortWasLegacy && value !== 'desc') {
+          // 旧排序值已归一化为「最近更新」，持久化的 asc 一并重置，
+          // 避免下次启动时又回到「最早在前」。
+          bestEffort(setConfig('workshop_browse_sort_order', 'desc'), '归一化时间排序方向')
         }
-      } catch (e) {
-        console.warn('[BrowseMods] 读取时间排序方向失败:', e)
+        // 恢复的方向非默认时立即按该方向拉取：
+        // initialFetch 门控不会因 sortOrder 变化重拉，需显式请求才能让持久化偏好生效
+        if (effectiveOrder !== 'desc') {
+          fetchMods(1, search, categoryFilter, sortBy, effectiveOrder, { force: true })
+        }
       }
     }
     loadSortOrder()
@@ -500,11 +501,8 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   }, [])
 
   const saveSortOrder = useCallback(async (value) => {
-    try {
-      await setConfig('workshop_browse_sort_order', value)
-    } catch (e) {
-      console.warn('[BrowseMods] 保存时间排序方向失败:', e)
-    }
+    // 记录浏览习惯失败不影响当前视图
+    await bestEffort(setConfig('workshop_browse_sort_order', value), '保存时间排序方向')
   }, [])
 
   // 挂载即拉取：Workshop 用 useTabPrefetch 只挂载当前 + 预加载的下一个 tab（非全挂载），
@@ -708,34 +706,33 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
 
   // 编辑/发布后用接口重拉详情：写操作已失效本地缓存，force 跳过缓存避免展示旧数据
   const refreshDetailMod = useCallback(async (modId) => {
-    try {
-      const res = await getModDetail(modId, 'zh', user?.user_id, deviceIdRef.current, null, { force: true })
-      const fresh = res.data?.mod
-      if (!fresh || deletedModIdsRef.current.has(Number(modId))) return
-      // force 在断连时仍会降级返回缓存内容：按实际来源回写标注，
-      // 否则会把旧快照当成刚拉到的实时数据、同时残留「只读快照」标记
-      const partial = !!res.partial
-      fresh.__partial = partial
-      fresh.__cachedAt = res.fromCache ? res.cachedAt : null
-      detailCacheRef.current.set(modId, fresh)
-      setDetailMod(prev => (prev && prev.id === fresh.id ? fresh : prev))
-      if (detailIdRef.current === fresh.id) {
-        setDetailOfflineAt(fresh.__cachedAt)
-        setDetailPartial(partial)
-      }
-    } catch {
-      // 刷新失败静默：保留当前内容，网络指示灯会提示
+    // 刷新失败静默：保留当前内容，网络指示灯会提示
+    const res = await bestEffort(
+      getModDetail(modId, 'zh', user?.user_id, deviceIdRef.current, null, { force: true }),
+      '刷新模组详情',
+    )
+    if (!res) return
+    const fresh = res.data?.mod
+    if (!fresh || deletedModIdsRef.current.has(Number(modId))) return
+    // force 在断连时仍会降级返回缓存内容：按实际来源回写标注，
+    // 否则会把旧快照当成刚拉到的实时数据、同时残留「只读快照」标记
+    const partial = !!res.partial
+    fresh.__partial = partial
+    fresh.__cachedAt = res.fromCache ? res.cachedAt : null
+    detailCacheRef.current.set(modId, fresh)
+    setDetailMod(prev => (prev && prev.id === fresh.id ? fresh : prev))
+    if (detailIdRef.current === fresh.id) {
+      setDetailOfflineAt(fresh.__cachedAt)
+      setDetailPartial(partial)
     }
   }, [user])
 
   const handleEdit = async (mod) => {
-    try {
+    await runTask(async () => {
       // dev（pnpm tauri dev）：强制编辑，跳过后端归属/权限校验
       const res = await getModForEdit(mod.id, user?.user_id || 0, import.meta.env.DEV)
       setEditingMod(res.data || mod)
-    } catch (e) {
-      alert('Failed to load edit data: ' + e.message)
-    }
+    })
   }
 
   const [loginOpen, setLoginOpen] = useState(false)

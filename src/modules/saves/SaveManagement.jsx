@@ -21,6 +21,8 @@ import {
   TableHeaderCell,
   TableRow,
 } from '@fluentui/react-components'
+import { useAsyncAction } from '../../hooks/useAsyncAction'
+import { reportError, runTask } from '../../services/appError'
 import {
   Folder24Regular,
   ArrowClockwise24Regular,
@@ -123,17 +125,11 @@ export function SaveManagement() {
     )
   }, [dispatchToast])
 
-  // 纯拉取：setState 均在 await 之后，供挂载 effect 与手动刷新共用
-  const doFetch = useCallback(async () => {
-    try {
-      const list = await invoke('list_save_files')
-      setFiles(list || [])
-    } catch (e) {
-      showToast('error', t('saves.loadFailed'), e?.message || String(e))
-    } finally {
-      setLoading(false)
-    }
-  }, [showToast, t])
+  // 纯拉取：失败交给统一出口，loading 在收尾时复位
+  const doFetch = useCallback(() => runTask(async () => {
+    const list = await invoke('list_save_files')
+    setFiles(list || [])
+  }, { errorTitle: t('saves.loadFailed') }).finally(() => setLoading(false)), [t])
 
   // 手动刷新入口：先置 loading 再拉取（挂载路径由 initial state true 直接进入加载态）
   const loadFiles = useCallback(() => {
@@ -141,102 +137,88 @@ export function SaveManagement() {
     return doFetch()
   }, [doFetch])
 
-  // 挂载拉取：内联 IIFE 使 setState 均位于 await 之后；loading 初值已为 true，无需先置态
+  // 挂载拉取：setState 均在 await 之后；loading 初值已为 true，无需先置态
   useEffect(() => {
     let cancelled = false
-    ;(async () => {
-      try {
-        const list = await invoke('list_save_files')
-        if (!cancelled) setFiles(list || [])
-      } catch (e) {
-        if (!cancelled) showToast('error', t('saves.loadFailed'), e?.message || String(e))
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
-    })()
+    runTask(async () => {
+      const list = await invoke('list_save_files')
+      if (!cancelled) setFiles(list || [])
+    }, { errorTitle: t('saves.loadFailed') }).finally(() => {
+      if (!cancelled) setLoading(false)
+    })
     return () => { cancelled = true }
-  }, [showToast, t])
+  }, [t])
 
   // 打开存档目录
-  const openFolder = useCallback(async () => {
-    try {
-      const dir = await invoke('get_save_dir')
-      await invoke('open_folder', { path: dir })
-    } catch (e) {
-      showToast('error', t('saves.openFolderFailed'), e?.message || String(e))
-    }
-  }, [showToast, t])
+  const openFolder = useCallback(() => runTask(async () => {
+    const dir = await invoke('get_save_dir')
+    await invoke('open_folder', { path: dir })
+  }, { errorTitle: t('saves.openFolderFailed') }), [t])
 
   // 备份：{name}.sd → {name}.sd.bak
-  const backup = useCallback(async (name) => {
+  const [, backup] = useAsyncAction(async (name) => {
     setBusyName(name)
-    try {
-      await invoke('backup_save_file', { name })
-      showToast('success', t('saves.backupSuccess', { name }))
-      await loadFiles()
-    } catch (e) {
-      showToast('error', t('saves.backupFailed'), e?.message || String(e))
-    } finally {
-      setBusyName(null)
-    }
-  }, [showToast, t, loadFiles])
+    await invoke('backup_save_file', { name })
+    showToast('success', t('saves.backupSuccess', { name }))
+    await loadFiles()
+    setBusyName(null)
+  }, {
+    errorTitle: t('saves.backupFailed'),
+    onError: () => setBusyName(null),
+  })
 
   // 还原：{name}.sd.bak → {name}.sd。
   // 指纹校验通过后若目标同名存档已存在，Rust 返回 `CONFLICT:` 错误码，
-  // 此处改为弹窗询问用户是否覆盖，而不是直接 toast 报错。
-  const restore = useCallback(async (name) => {
+  // 此处改为弹窗询问用户是否覆盖，而不是直接报错。
+  const [, restore] = useAsyncAction(async (name) => {
     setBusyName(name)
-    try {
-      await invoke('restore_save_file', { name, overwrite: false })
-      showToast('success', t('saves.restoreSuccess', { name }))
-      await loadFiles()
-    } catch (e) {
-      const msg = e?.message || String(e)
-      if (msg.startsWith('CONFLICT:')) {
-        setConfirmRestoreName(name)
-      } else {
-        showToast('error', t('saves.restoreFailed'), msg)
-      }
-    } finally {
+    await invoke('restore_save_file', { name, overwrite: false })
+    showToast('success', t('saves.restoreSuccess', { name }))
+    await loadFiles()
+    setBusyName(null)
+  }, {
+    // CONFLICT 由这里转成确认框，不能再让统一出口先弹一条"操作失败"
+    silent: true,
+    onError: (e, name) => {
       setBusyName(null)
-    }
-  }, [showToast, t, loadFiles])
+      // CONFLICT: 不是真失败，而是"需要用户确认覆盖"
+      const msg = e?.message || String(e)
+      if (msg.startsWith('CONFLICT:')) setConfirmRestoreName(name)
+      else reportError(e, { title: t('saves.restoreFailed') })
+    },
+  })
 
   // 用户确认覆盖后：带 overwrite=true 重新调用还原
-  const confirmRestoreOverwrite = useCallback(async () => {
+  const [, confirmRestoreOverwrite] = useAsyncAction(async () => {
     const name = confirmRestoreName
     setConfirmRestoreName(null)
     if (!name) return
     setBusyName(name)
-    try {
-      await invoke('restore_save_file', { name, overwrite: true })
-      showToast('success', t('saves.restoreSuccess', { name }))
-      await loadFiles()
-    } catch (e) {
-      showToast('error', t('saves.restoreFailed'), e?.message || String(e))
-    } finally {
-      setBusyName(null)
-    }
-  }, [confirmRestoreName, showToast, t, loadFiles])
+    await invoke('restore_save_file', { name, overwrite: true })
+    showToast('success', t('saves.restoreSuccess', { name }))
+    await loadFiles()
+    setBusyName(null)
+  }, {
+    errorTitle: t('saves.restoreFailed'),
+    onError: () => setBusyName(null),
+  })
 
   // 提交内联改名
-  const submitRename = useCallback(async () => {
+  const [, submitRename] = useAsyncAction(async () => {
     if (!editing) return
     const { name, value } = editing
     setEditing(null)
     const newName = value.trim()
     if (!newName || newName === name) return
     setBusyName(name)
-    try {
-      await invoke('rename_save_file', { name, newName })
-      showToast('success', t('saves.renameSuccess', { name: newName }))
-      await loadFiles()
-    } catch (e) {
-      showToast('error', t('saves.renameFailed'), e?.message || String(e))
-    } finally {
-      setBusyName(null)
-    }
-  }, [editing, showToast, t, loadFiles])
+    await invoke('rename_save_file', { name, newName })
+    showToast('success', t('saves.renameSuccess', { name: newName }))
+    await loadFiles()
+    setBusyName(null)
+  }, {
+    errorTitle: t('saves.renameFailed'),
+    onError: () => setBusyName(null),
+  })
 
   // 取消内联改名
   const cancelRename = useCallback(() => setEditing(null), [])

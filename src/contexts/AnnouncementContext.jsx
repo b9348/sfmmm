@@ -10,6 +10,7 @@ import { fetchActiveAnnouncements } from '../services/announcementApi'
 import { getAnnouncementReadIds, markAnnouncementRead } from '../services/announcementRead'
 import { AnnouncementModal } from '../components/announcement/AnnouncementModal'
 import { AnnouncementToaster, ANNOUNCEMENT_TOASTER_ID } from '../components/common/AnnouncementToaster'
+import { bestEffort } from '../services/appError'
 
 const AnnouncementContext = createContext(null)
 
@@ -70,11 +71,8 @@ export function AnnouncementProvider({ children }) {
     readIdsRef.current = next
     setReadIds(next)
 
-    try {
-      await markAnnouncementRead(numericId)
-    } catch (e) {
-      console.warn('[announcement] 写入本机已读失败:', e)
-    }
+    // 已读只落本机：写失败不影响这次展示，交给统一的后台杂务出口
+    await bestEffort(() => markAnnouncementRead(numericId), '写入本机已读')
   }, [])
 
   const refresh = useCallback(async () => {
@@ -83,20 +81,17 @@ export function AnnouncementProvider({ children }) {
       return
     }
     inFlightRef.current = true
-    try {
-      const data = await fetchActiveAnnouncements()
-      if (!mountedRef.current) return
+    // 旧服务端没有该命令 / 网络暂时不可达：bestEffort 返回 null，保持现有内容静默等下一次触发
+    // 传 thunk：下面还有 inFlightRef 必须复位，同步抛错也不能跳过
+    const data = await bestEffort(() => fetchActiveAnnouncements(), '拉取公告')
+    if (data && mountedRef.current) {
       serverOffsetRef.current = data.serverMs - Date.now()
       setItems(data.items)
-    } catch (e) {
-      // 旧服务端没有该命令 / 网络暂时不可达：保持现有内容，静默等待下一次触发。
-      console.warn('[announcement] 拉取公告失败:', e)
-    } finally {
-      inFlightRef.current = false
-      if (pendingRefreshRef.current && mountedRef.current) {
-        pendingRefreshRef.current = false
-        scheduleRefreshRef.current?.(0)
-      }
+    }
+    inFlightRef.current = false
+    if (pendingRefreshRef.current && mountedRef.current) {
+      pendingRefreshRef.current = false
+      scheduleRefreshRef.current?.(0)
     }
   }, [])
 
@@ -296,7 +291,7 @@ export function AnnouncementProvider({ children }) {
     if (pending.length) toastBatchItemsRef.current = items
     for (const item of pending) {
       shown.add(item.id)
-      try {
+      bestEffort(() => {
         dispatchToast(
           <Toast>
             <ToastTitle>{item.title}</ToastTitle>
@@ -304,9 +299,7 @@ export function AnnouncementProvider({ children }) {
           </Toast>,
           { intent: 'info', timeout: TOAST_TIMEOUT_MS },
         )
-      } catch (e) {
-        console.warn('[announcement] 派发 Toast 失败:', e)
-      }
+      }, '派发公告 Toast')
       markRead(item.id)
     }
   }, [items, readIds, dispatchToast, markRead])

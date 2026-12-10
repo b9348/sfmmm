@@ -5,6 +5,7 @@ import {
 } from '@fluentui/react-components'
 import { useTranslation } from 'react-i18next'
 import { votePoll, getPollResults } from '../../services/workshopApi'
+import { reportError } from '../../services/appError'
 
 const useStyles = makeStyles({
   root: {
@@ -130,7 +131,7 @@ function PollBlock({ poll, discussionId, userId, isLoggedIn, onVoted }) {
       await refreshResults()
       onVoted?.()
     } catch (e) {
-      alert(t('discussion.voteFailed') + (e?.message || e))
+      reportError(e, { title: t('discussion.voteFailed') })
     } finally {
       setBusy(false)
     }

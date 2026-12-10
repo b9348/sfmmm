@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getGamePath } from '../../services/dbHelper'
 import { usePlatform } from '../../hooks/usePlatform'
+import { runTask } from '../../services/appError'
 
 // 进程内缓存：同一 game_path 的 ok/unknown 结果复用（解析含解压操作，虽只读 <1MB 但免重复 IO）。
 // blocked 不缓存——用户在设置页升级/换目录后必须能立刻解除提示；game_path 变更天然使缓存失效。
@@ -24,28 +25,25 @@ export function useGameVersionGuard() {
     if (isMobile) return
     let cancelled = false
     ;(async () => {
-      try {
+      // invoke 异常（命令未注册等）→ fail-open，与后端 unknown 口径一致
+      const res = await runTask(async () => {
         const gamePath = await getGamePath()
-        let res
-        if (cache.gamePath === gamePath && cache.result) {
-          res = cache.result
-        } else {
-          res = await invoke('check_game_bundle_version')
-          if (res.status === 'ok' || res.status === 'unknown') {
-            cache = { gamePath, result: res }
-          }
+        if (cache.gamePath === gamePath && cache.result) return cache.result
+        const fresh = await invoke('check_game_bundle_version')
+        if (fresh.status === 'ok' || fresh.status === 'unknown') {
+          cache = { gamePath, result: fresh }
         }
-        if (cancelled) return
-        setGate({
-          status: res.status === 'blocked' ? 'blocked' : 'allowed',
-          version: res.version,
-          required: res.required,
-        })
-      } catch (e) {
-        // invoke 异常（命令未注册等）→ fail-open，与后端 unknown 口径一致
-        console.warn('[useGameVersionGuard] 版本校验失败，放行:', e)
-        if (!cancelled) setGate({ status: 'allowed', version: null, required: '' })
-      }
+        return fresh
+      }, {
+        silent: true,
+        onError: () => { if (!cancelled) setGate({ status: 'allowed', version: null, required: '' }) },
+      })
+      if (res === undefined || cancelled) return
+      setGate({
+        status: res.status === 'blocked' ? 'blocked' : 'allowed',
+        version: res.version,
+        required: res.required,
+      })
     })()
     return () => { cancelled = true }
   }, [isMobile])

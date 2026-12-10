@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import {
   Card, Text, Button, Spinner, Select, Tooltip, Checkbox,
   Menu, MenuTrigger, MenuPopover, MenuList, MenuItem,
-  Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions,
   makeStyles, mergeClasses, tokens,
 } from '@fluentui/react-components'
 import {
@@ -20,6 +19,8 @@ import { MarkdownContent, MarkdownEditor } from '../../components/common/RichTex
 import { splitReplyMention } from '../../utils/replyMention'
 import { Lightbox } from '../../components/common/Lightbox'
 import { useImageLightbox } from '../../components/common/useImageLightbox'
+import { showBottomToast } from '../../components/common/bottomToast'
+import { describeError } from '../../services/appError'
 import { Pagination, UserLink } from '../../components'
 import { usePersistedHeight } from '../../hooks/usePersistedHeight'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
@@ -376,9 +377,12 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
   // 勾选/取消勾选很快时，丢弃上一轮文件探测结果（发布/编辑分开计数）
   const newLogInspectSeqRef = useRef(0)
   const editLogInspectSeqRef = useRef(0)
-  // 统一用 Fluent UI Dialog 提示，避免浏览器原生 alert 破坏界面风格
-  const [notice, setNotice] = useState(null)
-  const showNotice = (message, title) => setNotice({ message, title: title || t('workshop.noticeTitle') })
+  // 提示统一走全局底部 toast（与安装/删除等操作同一通道），不再本页维护弹窗状态
+  const showNotice = (message, title) => showBottomToast({
+    title: title || t('workshop.noticeTitle'),
+    body: message,
+    intent: 'warning',
+  })
 
   // 编辑状态（编辑一楼时也支持上传/删除日志）
   const [editingId, setEditingId] = useState(null)
@@ -672,10 +676,10 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
         const alertKey = String(info.size)
         if (logAlertedRef.current !== alertKey) {
           logAlertedRef.current = alertKey
-          setNotice({
-            title: t('workshop.logTooLargeTitle'),
-            message: t('workshop.logTooLarge', { size: formatBytes(info.size) }),
-          })
+          showNotice(
+            t('workshop.logTooLarge', { size: formatBytes(info.size) }),
+            t('workshop.logTooLargeTitle'),
+          )
         }
       }
     } catch (e) {
@@ -882,9 +886,9 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       setNewLogEnabled(false)
       setNewLogCheck(null)
       setLogUploadError(null)
-      if (logFailure) showNotice(t('workshop.logUploadFailed') + logFailure)
+      if (logFailure) showNotice(t('workshop.logUploadFailed') + describeError(logFailure, t))
     } catch (e) {
-      showNotice(t('workshop.commentFailed') + e.message)
+      showNotice(t('workshop.commentFailed') + describeError(e, t))
     } finally {
       setSubmitting(false)
     }
@@ -970,7 +974,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       setReplyTo(null)
       setReplyFull(false)
     } catch (e) {
-      showNotice(t('workshop.replyFailed') + e.message)
+      showNotice(t('workshop.replyFailed') + describeError(e, t))
     } finally {
       setSubmitting(false)
     }
@@ -1045,7 +1049,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
         })
       }
     } catch (e) {
-      showNotice(t('workshop.deleteFailed') + e.message)
+      showNotice(t('workshop.deleteFailed') + describeError(e, t))
     }
   }
 
@@ -1059,7 +1063,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       setEditLogCheck(null)
       setLogUploadError(null)
     } catch (e) {
-      showNotice(t('workshop.logDeleteFailed') + e.message)
+      showNotice(t('workshop.logDeleteFailed') + describeError(e, t))
     } finally {
       setLogDeleting(false)
     }
@@ -1189,9 +1193,9 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
         return next
       })
       closeEdit()
-      if (logFailure) showNotice(t('workshop.logUploadFailed') + logFailure)
+      if (logFailure) showNotice(t('workshop.logUploadFailed') + describeError(logFailure, t))
     } catch (e) {
-      showNotice(t('workshop.editFailed') + e.message)
+      showNotice(t('workshop.editFailed') + describeError(e, t))
     } finally {
       editSavingRef.current = false
     }
@@ -1795,25 +1799,6 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
 
       {/* 图片灯箱预览 */}
       <Lightbox src={lightbox.src} images={lightbox.images} onClose={lightbox.close} />
-
-      {/* 统一提示弹窗：替代浏览器原生 alert，保持 Fluent UI 风格 */}
-      <Dialog open={!!notice} onOpenChange={(_, { open }) => { if (!open) setNotice(null) }}>
-        <DialogSurface>
-          <DialogBody>
-            <DialogTitle>{notice?.title}</DialogTitle>
-            <DialogContent>
-              <Text style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                {notice?.message}
-              </Text>
-            </DialogContent>
-            <DialogActions>
-              <Button appearance="primary" onClick={() => setNotice(null)}>
-                {t('workshop.noticeClose')}
-              </Button>
-            </DialogActions>
-          </DialogBody>
-        </DialogSurface>
-      </Dialog>
     </div>
   )
 }

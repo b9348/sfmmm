@@ -6,6 +6,8 @@ import { Rocket20Regular, Dismiss12Regular } from '@fluentui/react-icons'
 import { useTranslation } from 'react-i18next'
 import { useUserNav } from '../../contexts/useUserNav'
 import { UserAvatar } from '../../components'
+import { showBottomToast } from '../../components/common/bottomToast'
+import { useAsyncAction } from '../../hooks/useAsyncAction'
 
 const MAX_BOOST_LEN = 16
 
@@ -107,37 +109,23 @@ function BoostPanel({
   const { openUser } = useUserNav()
   const styles = useStyles()
   const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const handleSubmit = async () => {
+  const [submitPending, handleSubmit] = useAsyncAction(async () => {
     const content = text.trim()
-    if (!content || !isLoggedIn || busy) return
+    if (!content || !isLoggedIn) return
     if (content.length > MAX_BOOST_LEN) {
-      alert(t('discussion.boostTooLong', { max: MAX_BOOST_LEN }))
+      showBottomToast({ title: t('discussion.boostTooLong', { max: MAX_BOOST_LEN }), intent: 'warning' })
       return
     }
-    setBusy(true)
-    try {
-      await onBoost(content)
-      setText('')
-    } catch (e) {
-      alert(t('discussion.boostFailed') + (e?.message || e))
-    } finally {
-      setBusy(false)
-    }
-  }
+    await onBoost(content)
+    setText('')
+  }, { errorTitle: t('discussion.boostFailed') })
 
-  const handleUnboost = async () => {
-    if (!isLoggedIn || busy) return
-    setBusy(true)
-    try {
-      await onUnboost()
-    } catch (e) {
-      alert(t('discussion.boostFailed') + (e?.message || e))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const [unboostPending, handleUnboost] = useAsyncAction(async () => {
+    if (!isLoggedIn) return
+    await onUnboost()
+  }, { errorTitle: t('discussion.boostFailed') })
+
+  const busy = submitPending || unboostPending
 
   // 渲染单个 boost 气泡：左头像右内容；自己的 boost 额外显示删除入口
   const renderBubble = (b, isMine) => {

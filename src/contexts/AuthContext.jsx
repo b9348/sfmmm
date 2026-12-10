@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import AuthContext from './AuthContext'
 import { loadUserFromDb, saveUserToDb, clearUserFromDb } from './authHelpers'
 import { saveLegacyAccount } from '../services/legacyAccount'
+import { bestEffort } from '../services/appError'
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -16,21 +17,15 @@ export function AuthProvider({ children }) {
       if (saved) {
         // 旧直连架构升级 / 令牌过期：本地有用户但 Rust 侧没有令牌时，
         // 云端写操作必然 401，直接清掉本地登录态，避免「看似已登录」。
-        let hasSession = true
-        try {
-          hasSession = await invoke('db_has_session')
-        } catch { /* 命令异常时保守保留 */ }
+        // 命令异常时保守保留登录态：bestEffort 返回 null，?? true 兜住
+        const hasSession = (await bestEffort(invoke('db_has_session'), '检查登录会话')) ?? true
         if (cancelled) return
         if (hasSession) {
           setUser(saved)
         } else {
           // 0.3.x 直连架构的登录态没有服务端令牌：清理前先留档，
           // 供「旧版账号」弹窗/菜单恢复原账号（见 LegacyAccountProvider）。
-          try {
-            await saveLegacyAccount(saved)
-          } catch (e) {
-            console.warn('[auth] 记录旧版账号失败:', e)
-          }
+          await bestEffort(saveLegacyAccount(saved), '记录旧版账号')
           await clearUserFromDb()
         }
       }

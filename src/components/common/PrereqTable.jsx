@@ -22,7 +22,7 @@ import {
   ChevronRight24Regular,
   Warning24Regular,
 } from '@fluentui/react-icons'
-import { localizeError } from '../../utils/localizeError'
+import { localizeError } from '../../services/appError'
 import { getConfig, setConfig } from '../../services/dbHelper'
 import { DownloadProgress } from './DownloadProgress'
 import { RECOMMENDED_DOORSTOP_VERSION } from './prereqPoints'

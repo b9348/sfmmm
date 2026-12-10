@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { bestEffort } from '../services/appError'
 import {
   Button,
   Dialog,
@@ -121,29 +122,21 @@ export function OverwriteConfirmProvider({ children }) {
         }
         if (disposed) break
         const payload = queue.shift()
-        let approved
-        try {
-          approved = await confirmOverwrite({
-            atInstall: true,
-            conflicts: payload.conflicts || [],
-            conflictCount: payload.conflictCount ?? (payload.conflicts?.length ?? 0),
-            totalFiles: 0,
-            staleFiles: [],
-            staleUnknown: false,
-            hasNestedZip: false,
-            invalidPaths: [],
-          })
-        } catch {
-          approved = false
-        }
-        try {
-          await invoke('db_confirm_install_overwrite', {
-            task_id: payload.taskId,
-            approved,
-          })
-        } catch (e) {
-          console.warn('[OverwriteConfirm] 覆盖确认答复失败:', e)
-        }
+        // 弹窗未回应 / 被顶掉都按"未批准"处理
+        const approved = (await bestEffort(confirmOverwrite({
+          atInstall: true,
+          conflicts: payload.conflicts || [],
+          conflictCount: payload.conflictCount ?? (payload.conflicts?.length ?? 0),
+          totalFiles: 0,
+          staleFiles: [],
+          staleUnknown: false,
+          hasNestedZip: false,
+          invalidPaths: [],
+        }), '覆盖确认')) ?? false
+        await bestEffort(invoke('db_confirm_install_overwrite', {
+          task_id: payload.taskId,
+          approved,
+        }), '覆盖确认答复')
       }
       busy = false
     }

@@ -6,6 +6,7 @@ import {
   detectLegacyAccounts, isLegacyNoticeMuted, setLegacyNoticeMuted, legacyLogin,
 } from '../services/legacyAccount'
 import { LegacyAccountDialog } from '../components/common/LegacyAccountDialog'
+import { bestEffort, runTask } from '../services/appError'
 
 const LegacyAccountContext = createContext(null)
 
@@ -40,7 +41,7 @@ export function LegacyAccountProvider({ children }) {
     let cancelled = false
 
     const run = async () => {
-      try {
+      await bestEffort(async () => {
         if (await isLegacyNoticeMuted()) return
         const list = await detectLegacyAccounts()
         if (cancelled) return
@@ -49,9 +50,7 @@ export function LegacyAccountProvider({ children }) {
         if (list.some((a) => currentKey == null || String(a.user_id) !== currentKey)) {
           setOpen(true)
         }
-      } catch (e) {
-        console.warn('[legacy-account] 启动检测失败:', e)
-      }
+      }, '启动检测')
     }
     run()
 
@@ -61,44 +60,38 @@ export function LegacyAccountProvider({ children }) {
   // 用户名菜单手动检测：始终重新扫描，静音后也能手动打开。
   const detect = useCallback(async () => {
     setError('')
-    try {
-      const list = await detectLegacyAccounts()
-      setAccounts(list)
-      const currentKey = currentUserId == null ? null : String(currentUserId)
-      const pending = list.filter((a) => currentKey == null || String(a.user_id) !== currentKey)
-      if (!pending.length) return false
-      setOpen(true)
-      return true
-    } catch (e) {
-      console.warn('[legacy-account] 手动检测失败:', e)
-      return false
-    }
+    const list = await bestEffort(() => detectLegacyAccounts(), '手动检测')
+    if (!list) return false
+    setAccounts(list)
+    const currentKey = currentUserId == null ? null : String(currentUserId)
+    const pending = list.filter((a) => currentKey == null || String(a.user_id) !== currentKey)
+    if (!pending.length) return false
+    setOpen(true)
+    return true
   }, [currentUserId])
 
   const restore = useCallback(async (account) => {
     setBusyId(account.user_id)
     setError('')
-    try {
+    const ok = await runTask(async () => {
       const res = await legacyLogin(account)
       await loginSuccess(res.data)
       setAccounts((prev) => prev.filter((a) => a.user_id !== account.user_id))
       setOpen(false)
       return true
-    } catch (e) {
-      const message = e?.message || String(e)
-      setError(message === 'Legacy account not found' ? t('legacyAccount.notFound') : message)
-      return false
-    } finally {
-      setBusyId(null)
-    }
+    }, {
+      // 弹窗里就地展示错误文案，不弹全局 toast
+      silent: true,
+      onError: (e) => {
+        const message = e?.message || String(e)
+        setError(message === 'Legacy account not found' ? t('legacyAccount.notFound') : message)
+      },
+    }).finally(() => setBusyId(null))
+    return ok === true
   }, [loginSuccess, t])
 
   const mute = useCallback(async () => {
-    try {
-      await setLegacyNoticeMuted(true)
-    } catch (e) {
-      console.warn('[legacy-account] 保存静音标记失败:', e)
-    }
+    await bestEffort(setLegacyNoticeMuted(true), '保存静音标记')
     setOpen(false)
   }, [])
 

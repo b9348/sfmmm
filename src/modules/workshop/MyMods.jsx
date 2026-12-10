@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  Text, Button, Toast, ToastBody, ToastTitle,
+  Text, Button, Toast, ToastTitle,
   makeStyles, tokens, useToastController,
   TabList, Tab,
 } from '@fluentui/react-components'
@@ -11,6 +11,8 @@ import {
   Comment24Regular,
 } from '@fluentui/react-icons'
 import { listMyMods, getModForEdit, getModDetail, deleteMod, deleteModFile, getDeviceId } from '../../services/workshopApi'
+import { reportError } from '../../services/appError'
+import { useAsyncAction } from '../../hooks/useAsyncAction'
 import { useAuth } from '../../contexts/useAuth'
 import ModCard from './ModCard'
 import ModDetailPage from './ModDetailPage'
@@ -71,7 +73,6 @@ export function MyMods({ active = true, onDetailOpenChange }) {
     onDetailOpenChange?.(!!detailMod)
   }, [detailMod, onDetailOpenChange])
   const [confirmDeleteModId, setConfirmDeleteModId] = useState(null)
-  const [deleting, setDeleting] = useState(false)
   const [deletePercent, setDeletePercent] = useState(0)
   const [deleteStep, setDeleteStep] = useState('')
   const initialFetch = useRef(false)
@@ -119,7 +120,7 @@ export function MyMods({ active = true, onDetailOpenChange }) {
       const res = await getModForEdit(mod.id, user?.user_id || 0, import.meta.env.DEV)
       setEditingMod(res.data || mod)
     } catch (e) {
-      alert(t('workshop.getEditDataFailed') + e.message)
+      reportError(e, { title: t('workshop.getEditDataFailed') })
     }
   }
 
@@ -144,51 +145,43 @@ export function MyMods({ active = true, onDetailOpenChange }) {
 
   const handleDelete = (modId) => setConfirmDeleteModId(modId)
 
-  const handleConfirmDelete = async () => {
-    setDeleting(true)
+  const [deleting, handleConfirmDelete] = useAsyncAction(async () => {
     setDeletePercent(0)
     setDeleteStep(t('workshop.deletingModFiles', { done: 0, total: 0 }))
     const target = mods.find(m => m.id === confirmDeleteModId)
-    try {
-      const files = target?.files || []
-      const total = files.length
-      // 1. 逐个删除模组文件（带进度上报）
-      for (let i = 0; i < total; i++) {
-        const f = files[i]
-        setDeleteStep(t('workshop.deletingModFiles', { done: i + 1, total }))
-        await deleteModFile({ author_id: user.user_id, mod_id: Number(confirmDeleteModId), lang_code: f.lang_code, fileUrl: f.file_url })
-        setDeletePercent(Math.round(((i + 1) / (total + 1)) * 90))
-      }
-      // 2. 删除模组数据库记录
-      setDeleteStep(t('workshop.updatingDatabase'))
-      await deleteMod({ author_id: user.user_id, modId: confirmDeleteModId })
-      setDeletePercent(100)
-      setMods(prev => prev.filter(m => m.id !== confirmDeleteModId))
-      // 广播删除结果：「云」页签可能还开着这条 mod 的详情覆盖层（页签常驻挂载，
-      // 删除只更新了列表与 SQLite 缓存，内存里的详情快照不会自己消失）。
-      // 带上作者 id，让详情持有方确认「是自己发布的」后再退回列表。
-      emitModDeleted({ id: confirmDeleteModId, authorId: target?.author_id || user.user_id })
-      dispatchToast(
-        <Toast>
-          <ToastTitle>
-            {t('workshop.deleteModSuccess', { name: target?.display_name || target?.mod_key || '' })}
-          </ToastTitle>
-        </Toast>,
-        { intent: 'success', timeout: 3000 },
-      )
-    } catch (e) {
-      dispatchToast(
-        <Toast>
-          <ToastTitle>{t('workshop.deleteModFailed')}</ToastTitle>
-          <ToastBody>{e?.message || String(e)}</ToastBody>
-        </Toast>,
-        { intent: 'error', timeout: 3000 },
-      )
-    } finally {
-      setDeleting(false)
-      setConfirmDeleteModId(null)
+    const files = target?.files || []
+    const total = files.length
+    // 1. 逐个删除模组文件（带进度上报）
+    for (let i = 0; i < total; i++) {
+      const f = files[i]
+      setDeleteStep(t('workshop.deletingModFiles', { done: i + 1, total }))
+      await deleteModFile({ author_id: user.user_id, mod_id: Number(confirmDeleteModId), lang_code: f.lang_code, fileUrl: f.file_url })
+      setDeletePercent(Math.round(((i + 1) / (total + 1)) * 90))
     }
-  }
+    // 2. 删除模组数据库记录
+    setDeleteStep(t('workshop.updatingDatabase'))
+    await deleteMod({ author_id: user.user_id, modId: confirmDeleteModId })
+    setDeletePercent(100)
+    setMods(prev => prev.filter(m => m.id !== confirmDeleteModId))
+    // 广播删除结果：「云」页签可能还开着这条 mod 的详情覆盖层（页签常驻挂载，
+    // 删除只更新了列表与 SQLite 缓存，内存里的详情快照不会自己消失）。
+    // 带上作者 id，让详情持有方确认「是自己发布的」后再退回列表。
+    emitModDeleted({ id: confirmDeleteModId, authorId: target?.author_id || user.user_id })
+    dispatchToast(
+      <Toast>
+        <ToastTitle>
+          {t('workshop.deleteModSuccess', { name: target?.display_name || target?.mod_key || '' })}
+        </ToastTitle>
+      </Toast>,
+      { intent: 'success', timeout: 3000 },
+    )
+    // 成功也要收尾：ConfirmDialog 由 confirmDeleteModId 控制开合，不复位会一直停在页面上
+    setConfirmDeleteModId(null)
+  }, {
+    errorTitle: t('workshop.deleteModFailed'),
+    // 失败同样要收尾：关掉确认弹窗，避免卡在「删除中」
+    onError: () => setConfirmDeleteModId(null),
+  })
 
   // 编辑保存后用接口重拉详情：避免从详情页进入编辑、返回后仍展示旧数据
   const refreshDetailMod = async (modId) => {

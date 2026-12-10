@@ -6,7 +6,7 @@ import { getDb } from '../../services/dbHelper'
 import { useUserNav } from '../../contexts/useUserNav'
 import { LANG_LABELS } from '../../i18n/languages'
 import { formatSpeed } from '../../utils/formatSpeed'
-import { localizeError } from '../../utils/localizeError'
+import { localizeError, bestEffort } from '../../services/appError'
 import {
   Card, Text, Button, Badge, ProgressBar,
   Popover, PopoverTrigger, PopoverSurface,
@@ -313,22 +313,17 @@ function SubscriptionRecords({ active = true }) {
   }, [active, refresh])
 
   const cancelTask = async (taskId) => {
-    try {
+    // 取消失败只记日志：任务可能已经结束，弹提示反而让用户以为操作没生效
+    await bestEffort(async () => {
       // db_cancel_subscription 声明了 rename_all = "snake_case"，参数键必须是 task_id
       await invoke('db_cancel_subscription', { task_id: taskId })
       refresh()
-    } catch (e) {
-      console.warn('[SubscriptionRecords] 取消失败:', e)
-    }
+    }, '取消订阅任务')
   }
 
   const openDir = async (dir) => {
     if (!dir) return
-    try {
-      await openFolder('open_folder', { path: dir })
-    } catch (e) {
-      console.warn('[SubscriptionRecords] 打开目录失败:', e)
-    }
+    await bestEffort(openFolder('open_folder', { path: dir }), '打开任务目录')
   }
 
   const runningCount = tasks.filter(t => isRunning(t.status)).length

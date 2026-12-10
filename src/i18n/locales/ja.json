@@ -927,8 +927,11 @@
     "confirmClearRating": "評価をクリア",
     "likedHint": "いいね済み",
     "unlikedHint": "まだいいねしていません",
+    "rateFailed": "評価に失敗しました：",
+    "unrateFailed": "評価の取り消しに失敗しました：",
     "applyToEdit": "編集を申請",
     "applyReasonPlaceholder": "編集を申請する理由を入力してください...",
+    "applyFailed": "申請の送信に失敗しました：",
     "submit": "送信",
     "cancelDownload": "ダウンロードをキャンセル",
     "downloadCancelled": "ダウンロードをキャンセルしました"
@@ -1089,6 +1092,7 @@
     "quit": "アプリを終了"
   },
   "errors": {
+    "operationFailed": "操作に失敗しました",
     "tooManyConnections": "サーバーの接続数が上限に達しました。しばらくしてから再試行してください。",
     "serverBusy": "サーバーが混雑しています。更新して再試行してください。",
     "queryTimeout": "データベースの応答がタイムアウトしました。更新して再試行してください。",

@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Text, Badge, Toast, ToastBody, ToastTitle, makeStyles, tokens, useToastController,
+  Text, Badge, Toast, ToastTitle, makeStyles, tokens, useToastController,
 } from '@fluentui/react-components'
 import {
   Heart24Regular, Heart24Filled, Delete24Regular, ArrowLeft24Regular, Edit24Regular,
@@ -11,6 +11,8 @@ import {
   addDiscussionComment, getDiscussionComments, getDiscussionReplies, editDiscussionComment, deleteDiscussionComment,
   locateDiscussionComment,
 } from '../../services/workshopApi'
+import { showBottomToast } from '../../components/common/bottomToast'
+import { useAsyncAction } from '../../hooks/useAsyncAction'
 import { useAuth } from '../../contexts/useAuth'
 import { RichTextContent, MarkdownContent } from '../../components/common/RichTextEditor'
 import { Lightbox } from '../../components/common/Lightbox'
@@ -99,8 +101,6 @@ export function DiscussionDetailPage({ discussion, onBack, scrollToCommentId, on
   const styles = useStyles()
   const { user, isLoggedIn } = useAuth()
   const [detail, setDetail] = useState(discussion)
-  const [likeBusy, setLikeBusy] = useState(false)
-  const [deleting, setDeleting] = useState(false)
   const [editing, setEditing] = useState(false)
   // 删除结果提示：全局右下角 Toaster，详情页卸载后提示仍在
   const { dispatchToast } = useToastController(BOTTOM_TOASTER_ID)
@@ -145,26 +145,18 @@ export function DiscussionDetailPage({ discussion, onBack, scrollToCommentId, on
     } catch { /* silent */ }
   }, [detail.id, user, onUpdated])
 
-  const handleLikeToggle = async () => {
-    if (!isLoggedIn) { alert(t('discussion.loginRequired')); return }
-    if (likeBusy) return
-    setLikeBusy(true)
-    try {
-      if (detail.is_liked) {
-        await unlikeDiscussion({ discussion_id: detail.id, user_id: user.user_id })
-      } else {
-        await likeDiscussion({ discussion_id: detail.id, user_id: user.user_id })
-      }
-      await refreshDetail()
-    } catch (e) {
-      alert(t('discussion.likeFailed') + (e?.message || e))
-    } finally {
-      setLikeBusy(false)
+  const [likeBusy, handleLikeToggle] = useAsyncAction(async () => {
+    if (!isLoggedIn) { showBottomToast({ title: t('discussion.loginRequired'), intent: 'info' }); return }
+    if (detail.is_liked) {
+      await unlikeDiscussion({ discussion_id: detail.id, user_id: user.user_id })
+    } else {
+      await likeDiscussion({ discussion_id: detail.id, user_id: user.user_id })
     }
-  }
+    await refreshDetail()
+  }, { errorTitle: t('discussion.likeFailed') })
 
   const handleBoost = async (content) => {
-    if (!isLoggedIn) { alert(t('discussion.loginRequired')); return }
+    if (!isLoggedIn) { showBottomToast({ title: t('discussion.loginRequired'), intent: 'info' }); return }
     await boostDiscussion({ discussion_id: detail.id, user_id: user.user_id, content })
     await refreshDetail()
   }
@@ -175,31 +167,18 @@ export function DiscussionDetailPage({ discussion, onBack, scrollToCommentId, on
     await refreshDetail()
   }
 
-  const handleDelete = async () => {
-    if (!canEdit || deleting) return
-    setDeleting(true)
-    try {
-      await deleteDiscussion({ author_id: user.user_id, discussion_id: detail.id })
-      // 正文/评论/boost 的图片由后端在软删时收集并清理（含未加载内容）
-      dispatchToast(
-        <Toast>
-          <ToastTitle>{t('discussion.deleteSuccess')}</ToastTitle>
-        </Toast>,
-        { intent: 'success', timeout: 3000 },
-      )
-      onDeleted?.()
-    } catch (e) {
-      dispatchToast(
-        <Toast>
-          <ToastTitle>{t('discussion.deleteFailed')}</ToastTitle>
-          <ToastBody>{e?.message || String(e)}</ToastBody>
-        </Toast>,
-        { intent: 'error', timeout: 3000 },
-      )
-    } finally {
-      setDeleting(false)
-    }
-  }
+  const [deleting, handleDelete] = useAsyncAction(async () => {
+    if (!canEdit) return
+    await deleteDiscussion({ author_id: user.user_id, discussion_id: detail.id })
+    // 正文/评论/boost 的图片由后端在软删时收集并清理（含未加载内容）
+    dispatchToast(
+      <Toast>
+        <ToastTitle>{t('discussion.deleteSuccess')}</ToastTitle>
+      </Toast>,
+      { intent: 'success', timeout: 3000 },
+    )
+    onDeleted?.()
+  }, { errorTitle: t('discussion.deleteFailed') })
 
   const poll = detail.poll || null
 

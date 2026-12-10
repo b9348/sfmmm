@@ -927,8 +927,11 @@
     "confirmClearRating": "Clear rating",
     "likedHint": "You liked this",
     "unlikedHint": "Not liked yet",
+    "rateFailed": "Rating failed: ",
+    "unrateFailed": "Failed to remove rating: ",
     "applyToEdit": "Apply to edit",
     "applyReasonPlaceholder": "Please explain why you want to edit...",
+    "applyFailed": "Failed to submit application: ",
     "submit": "Submit",
     "cancelDownload": "Cancel download",
     "downloadCancelled": "Download cancelled"
@@ -1089,6 +1092,7 @@
     "quit": "Quit"
   },
   "errors": {
+    "operationFailed": "Action failed",
     "tooManyConnections": "Server connection limit reached. Please try again later.",
     "serverBusy": "Server is busy. Please refresh and try again.",
     "queryTimeout": "Database response timed out. Please refresh and try again.",

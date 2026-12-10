@@ -8,13 +8,39 @@ import { usePersistedNumber } from '../../hooks/usePersistedNumber'
 import { useUserNav } from '../../contexts/useUserNav'
 import { getModDetail } from '../../services/workshopApi'
 import { installMod, checkModOverwrite } from '../../services/installMod'
-import { localizeError } from '../../utils/localizeError'
+import { showBottomToast } from '../../components/common/bottomToast'
+import { useAsyncAction } from '../../hooks/useAsyncAction'
 import { useOverwriteConfirm } from '../../contexts/useOverwriteConfirm'
 import { AsyncView, EmptyState, PrereqTable, ItemsPerRowControl } from '../../components'
 import { NoticeBar } from '../../components/common/NoticeBar'
 import { useMissionStyles } from './missionStyles'
 import { FolderCard, FileCard, ModGroupCard } from './MissionFolderCards'
 import { clearEntryCache, listFiles, getWorkshopKey, categoryFromSubfolder, openInExplorer } from './missionFs'
+
+/**
+ * 解析已安装记录里的 manifest 字符串。
+ * 记录损坏（历史版本写坏、被手工改过）时返回 null，由调用方跳过这一条，
+ * 不让单条坏数据把整个目录的白名单解析打断。
+ */
+function parseManifest(manifest) {
+  try {
+    return JSON.parse(manifest)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 更新前的覆盖预检。
+ * 预检失败只影响「要不要弹覆盖确认框」，不阻断安装（旧行为就是跳过提示直接装），
+ * 所以在这里把拒绝降级成 null，而不是让更新流程去兜。
+ */
+function safeCheckOverwrite(args) {
+  return checkModOverwrite(args).catch((e) => {
+    console.warn('[MissionFolder] 覆盖预检失败，跳过提示直接安装:', e)
+    return null
+  })
+}
 
 export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
   const styles = useMissionStyles()
@@ -25,6 +51,8 @@ export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
   const [currentDir, setCurrentDir] = useState(rootDir)
   const [files, setFiles] = useState([])
   const [loading, setLoading] = useState(true)
+  // 目录读取失败要落到 AsyncView 的统一错误视图（列表为空 ≠ 目录为空）
+  const [loadError, setLoadError] = useState(null)
   const { installed, updates, modDetails, cloudInfo } = useInstalledMods()
   // 当前选中的条目集合（支持 Ctrl/Shift 多选，高亮提示用户）；仅在本页/本目录内生效
   const [selectedPaths, setSelectedPaths] = useState(() => new Set())
@@ -110,12 +138,10 @@ export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
     if (installed.has(key)) return key
     for (const [mk, d] of modDetails) {
       if (!d.manifest) continue
-      try {
-        const paths = JSON.parse(d.manifest)
-        // manifest 首段与成员文件名用同一套归一化（getWorkshopKey）：旧记录首段
-        // "xxx.zip"、v2 任务脚本 "actions.code" 去扩展名后才能与文件名对上
-        if (paths.some(p => getWorkshopKey(String(p).split('/')[0]) === key)) return mk
-      } catch { /* 忽略损坏的 manifest */ }
+      const paths = parseManifest(d.manifest)
+      // manifest 首段与成员文件名用同一套归一化（getWorkshopKey）：旧记录首段
+      // "xxx.zip"、v2 任务脚本 "actions.code" 去扩展名后才能与文件名对上
+      if (Array.isArray(paths) && paths.some(p => getWorkshopKey(String(p).split('/')[0]) === key)) return mk
     }
     return null
   }, [installed, modDetails])
@@ -135,16 +161,24 @@ export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
 
   const loadFiles = useCallback(async () => {
     if (!currentDir) return
-    try {
-      const list = await listFiles(currentDir)
+    // 读取失败（权限/路径失效/游戏目录被移动）要落到 AsyncView 的错误视图，不能误报成「空目录」。
+    // 用 Promise 的拒绝分支把失败降级成 null，调用方不必再包一层 try/finally。
+    const list = await listFiles(currentDir).catch((e) => {
+      setFiles([])
+      setLoadError(e)
+      return null
+    })
+    if (list) {
       setFiles(list)
-    } finally {
-      setLoading(false)
+      setLoadError(null)
     }
+    setLoading(false)
   }, [currentDir])
 
   useEffect(() => {
     if (currentDir) {
+      // loadFiles 为命名异步取数函数，setState 均在 await 之后；规则对命名函数保守误报
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       loadFiles()
     }
   }, [currentDir, loadFiles])
@@ -233,107 +267,94 @@ export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
   }, [loadFiles])
 
   // 就地更新：拉取云端最新文件后复用 installMod 重新安装
-  const handleUpdate = useCallback(async (modKey) => {
+  const [, handleUpdate] = useAsyncAction(async (modKey) => {
     if (!modKey) return
     const langCode = (modDetails.get(modKey)?.langCode) || 'zh'
-    try {
-      // 路径合法性统一由 installMod 拦截（所有安装入口都走该函数），这里不再重复检测。
-      const { data } = await getModDetail(modKey, langCode, null, null, modKey)
-      const mod = data?.data?.mod || data?.mod
-      const files = mod?.files || []
-      const file = files.find(f => f.lang_code === langCode) || files[0]
-      if (!file) {
-        alert(t('mods.updateNoFile'))
-        return
-      }
-      const category = mod.category || categoryFromSubfolder(subfolder)
-      // 下载前零流量预检：覆盖其他 mod / 本机已有文件、本地残留、或清单含非法路径
-      // （拒绝式弹窗）时提示；嵌套 zip 只做页内提示，不进确认框。
-      // 用户取消则不下载、不落任何文件；预检本身失败只提示、不阻断安装。
-      let overwriteCheck = null
-      setNestedZipHint(false)
-      try {
-        overwriteCheck = await checkModOverwrite({
-          modKey,
-          category,
-          manifest: file.manifest,
-          langCode: file.lang_code,
-        })
-      } catch (checkError) {
-        console.warn('[handleUpdate] 覆盖预检失败，跳过提示直接安装:', checkError)
-      }
-      // 嵌套 zip 无法在下载前展开：旧清单里未被新清单覆盖的条目归入
-      // staleUnknown（后端不把它们放进 staleFiles），这里做页内提示，
-      // 且不因此弹残留确认框。
-      const hasOverwritePrompt =
-        !!overwriteCheck?.conflicts?.length
-        || !!overwriteCheck?.staleFiles?.length
-        || !!overwriteCheck?.invalidPaths?.length
-      // 有实际覆盖 / 残留 / 非法路径时由弹窗统一展示，页内提示让位，避免两种提示同时出现
-      setNestedZipHint(!!(overwriteCheck?.hasNestedZip || overwriteCheck?.staleUnknown) && !hasOverwritePrompt)
-      // 仅在有实际覆盖 / 本地残留 / 清单非法路径时弹确认框；清单含非法路径时
-      // 弹窗为拒绝式，确认按钮不存在，用户只能关闭（不安装）。
-      if (hasOverwritePrompt) {
-        const confirmed = overwriteConfirm ? await overwriteConfirm.confirmOverwrite(overwriteCheck) : true
-        if (!confirmed) return
-      }
-      // 预检已展示并获准的覆盖路径：落盘前二次扫描不再重复询问这些文件
-      const approvedOverwrite = (overwriteCheck?.conflicts || []).map((c) => c.path)
-      await installMod({
-        modKey,
-        category,
-        fileUrl: file.file_url,
-        version: file.version,
-        fileHash: file.file_hash,
-        langCode: file.lang_code,
-        manifest: file.manifest,
-        displayName: mod.display_name,
-        description: mod.description,
-        translations: mod.translations,
-        // 用户主动点"更新"，要求覆盖现有安装：跳过后端去重（去重只看文件是否存在，
-        // 无法发现内容被改坏），否则云端文件已变但本地同名文件还在时会被拦成空操作
-        force: true,
-        approvedOverwrite,
-      })
-      // 安装已入队：嵌套提示立即复位，避免页面上长期残留
-      setNestedZipHint(false)
-      refresh()
-    } catch (e) {
-      setNestedZipHint(false)
-      alert(t('mods.updateFailed', { msg: localizeError(t, e?.message || String(e)) }))
+    // 路径合法性统一由 installMod 拦截（所有安装入口都走该函数），这里不再重复检测。
+    const { data } = await getModDetail(modKey, langCode, null, null, modKey)
+    const mod = data?.data?.mod || data?.mod
+    const files = mod?.files || []
+    const file = files.find(f => f.lang_code === langCode) || files[0]
+    if (!file) {
+      showBottomToast({ title: t('mods.updateNoFile'), intent: 'warning' })
+      return
     }
-  }, [modDetails, subfolder, t, refresh, overwriteConfirm])
-
-  const toggleItemEnabled = useCallback(async (filePath) => {
-    try {
-      const [newIsBanned, newPath] = await invoke('toggle_mod_enabled', { path: filePath.replace(/\//g, '\\') })
-      // 更新文件列表中的状态
-      setFiles(prev => prev.map(f => {
-        const fullPath = `${currentDir}/${f.name}`
-        if (filePath === fullPath) {
-          // 重命名后文件名变了，从新路径中提取文件名
-          const newName = newPath.split(/[/\\]/).pop()
-          return { ...f, name: newName, isBanned: newIsBanned }
-        }
-        return f
-      }))
-    } catch (e) {
-      console.error('Failed to toggle item:', e)
+    const category = mod.category || categoryFromSubfolder(subfolder)
+    // 下载前零流量预检：覆盖其他 mod / 本机已有文件、本地残留、或清单含非法路径
+    // （拒绝式弹窗）时提示；嵌套 zip 只做页内提示，不进确认框。
+    // 用户取消则不下载、不落任何文件；预检本身失败只提示、不阻断安装。
+    setNestedZipHint(false)
+    const overwriteCheck = await safeCheckOverwrite({
+      modKey,
+      category,
+      manifest: file.manifest,
+      langCode: file.lang_code,
+    })
+    // 嵌套 zip 无法在下载前展开：旧清单里未被新清单覆盖的条目归入
+    // staleUnknown（后端不把它们放进 staleFiles），这里做页内提示，
+    // 且不因此弹残留确认框。
+    const hasOverwritePrompt =
+      !!overwriteCheck?.conflicts?.length
+      || !!overwriteCheck?.staleFiles?.length
+      || !!overwriteCheck?.invalidPaths?.length
+    // 有实际覆盖 / 残留 / 非法路径时由弹窗统一展示，页内提示让位，避免两种提示同时出现
+    setNestedZipHint(!!(overwriteCheck?.hasNestedZip || overwriteCheck?.staleUnknown) && !hasOverwritePrompt)
+    // 仅在有实际覆盖 / 本地残留 / 清单非法路径时弹确认框；清单含非法路径时
+    // 弹窗为拒绝式，确认按钮不存在，用户只能关闭（不安装）。
+    if (hasOverwritePrompt) {
+      const confirmed = overwriteConfirm ? await overwriteConfirm.confirmOverwrite(overwriteCheck) : true
+      if (!confirmed) return
     }
-  }, [currentDir, setFiles])
+    // 预检已展示并获准的覆盖路径：落盘前二次扫描不再重复询问这些文件
+    const approvedOverwrite = (overwriteCheck?.conflicts || []).map((c) => c.path)
+    await installMod({
+      modKey,
+      category,
+      fileUrl: file.file_url,
+      version: file.version,
+      fileHash: file.file_hash,
+      langCode: file.lang_code,
+      manifest: file.manifest,
+      displayName: mod.display_name,
+      description: mod.description,
+      translations: mod.translations,
+      // 用户主动点"更新"，要求覆盖现有安装：跳过后端去重（去重只看文件是否存在，
+      // 无法发现内容被改坏），否则云端文件已变但本地同名文件还在时会被拦成空操作
+      force: true,
+      approvedOverwrite,
+    })
+    // 安装已入队：嵌套提示立即复位，避免页面上长期残留
+    setNestedZipHint(false)
+    refresh()
+  }, {
+    errorTitle: t('mods.updateFailed', { msg: '' }),
+    onError: () => setNestedZipHint(false),
+  })
 
-  const handleBatchToggle = useCallback(async (ban) => {
+  const [, toggleItemEnabled] = useAsyncAction(async (filePath) => {
+    const [newIsBanned, newPath] = await invoke('toggle_mod_enabled', { path: filePath.replace(/\//g, '\\') })
+    // 更新文件列表中的状态
+    setFiles(prev => prev.map(f => {
+      const fullPath = `${currentDir}/${f.name}`
+      if (filePath === fullPath) {
+        // 重命名后文件名变了，从新路径中提取文件名
+        const newName = newPath.split(/[/\\]/).pop()
+        return { ...f, name: newName, isBanned: newIsBanned }
+      }
+      return f
+    }))
+  })
+
+  const [, handleBatchToggle] = useAsyncAction(async (ban) => {
     if (!currentDir) return
     setLoading(true)
-    try {
-      await invoke('batch_toggle_mod_enabled', { dir: currentDir.replace(/\//g, '\\'), ban })
-      await loadFiles()
-    } catch (e) {
-      console.error('Failed to batch toggle:', e)
-    } finally {
-      setLoading(false)
-    }
-  }, [currentDir, loadFiles, setLoading])
+    await invoke('batch_toggle_mod_enabled', { dir: currentDir.replace(/\//g, '\\'), ban })
+    // loadFiles 收尾时会把 loading 复位
+    await loadFiles()
+  }, {
+    // 批量开关失败：这里只需把 loading 复位，提示由统一出口负责
+    onError: () => setLoading(false),
+  })
 
   // 按 mod_key 把当前目录文件索引成 Map（O(1) 取组），供组级「暂停/继续」共用，
   // 避免每次操作都对 files 全表扫描一遍（filesByKey 依赖 resolveModKey，已用 useCallback 稳定化）
@@ -440,7 +461,7 @@ export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
         onInstalled={onPrereqInstalled}
       />
 
-      <AsyncView loading={loading} loadingLabel={t('app.loading')}>
+      <AsyncView loading={loading} error={loadError} onRetry={loadFiles} loadingLabel={t('app.loading')}>
         {files.length === 0 && (
           <EmptyState
             title={currentDir ? t('mission.folderEmpty') : t('mission.noGameDir')}

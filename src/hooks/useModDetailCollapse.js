@@ -4,6 +4,7 @@ import {
   listModDetailCollapse,
   setModDetailCollapse,
 } from '../services/modDetailCollapse'
+import { runTask } from '../services/appError'
 
 const DEFAULT_COLLAPSED = { description: false, instructions: false }
 const PRIME_TIMEOUT_MS = 800
@@ -121,21 +122,16 @@ export function useModDetailCollapse(modKey) {
     }
 
     ;(async () => {
-      try {
-        const next = await getModDetailCollapse(key)
-        if (cancelled) return
+      // 读失败当"没有记录"处理：折叠状态是辅助记忆，不值得弹提示
+      const next = await runTask(() => getModDetailCollapse(key), { silent: true })
+      if (!cancelled && next !== undefined && !touchedRef.current) {
         // 读取返回前用户已经点过开关时，以用户选择为准，不让迟到结果覆盖。
-        if (!touchedRef.current) {
-          const normalized = normalizeState(next)
-          collapseCache.set(key, normalized)
-          collapsedRef.current = normalized
-          setCollapsed(normalized)
-        }
-      } catch (e) {
-        console.warn('[useModDetailCollapse] 读取失败:', key, e)
-      } finally {
-        if (!cancelled) enableAnimation()
+        const normalized = normalizeState(next)
+        collapseCache.set(key, normalized)
+        collapsedRef.current = normalized
+        setCollapsed(normalized)
       }
+      if (!cancelled) enableAnimation()
     })()
 
     return () => {

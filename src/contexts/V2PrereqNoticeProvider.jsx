@@ -10,6 +10,7 @@ import {
   useToastController,
 } from '@fluentui/react-components'
 import V2PrereqNoticeContext from './V2PrereqNoticeContext'
+import { bestEffort } from '../services/appError'
 import { useUserNav } from './useUserNav'
 import { checkV2Prereq } from '../services/v2PrereqCheck'
 import { V2_F95_URL } from '../components/common/prereqPoints'
@@ -63,26 +64,23 @@ export function V2PrereqNoticeProvider({ children }) {
   const { dispatchToast, dismissToast } = useToastController(toasterId)
 
   const checkAndNotify = useCallback(async () => {
-    try {
-      const { outdated, required } = await checkV2Prereq()
-      if (!outdated) return
-      dispatchToast(
-        <V2OutdatedToast
-          version={required}
-          onOpenF95={() => {
-            dismissToast(TOAST_ID)
-            openExternalUrl(V2_F95_URL)
-          }}
-          onOpenV2={() => {
-            dismissToast(TOAST_ID)
-            openLocalMods('v2')
-          }}
-        />,
-        { toastId: TOAST_ID, intent: 'warning', timeout: NO_AUTO_DISMISS }
-      )
-    } catch {
-      // 检测失败静默：版本提醒是辅助提示，不能打断安装/启动
-    }
+    // 版本提醒是辅助提示：检测失败也不能打断安装/启动，交给后台杂务出口记日志
+    const result = await bestEffort(checkV2Prereq(), 'V2 版本检测')
+    if (!result?.outdated) return
+    dispatchToast(
+      <V2OutdatedToast
+        version={result.required}
+        onOpenF95={() => {
+          dismissToast(TOAST_ID)
+          openExternalUrl(V2_F95_URL)
+        }}
+        onOpenV2={() => {
+          dismissToast(TOAST_ID)
+          openLocalMods('v2')
+        }}
+      />,
+      { toastId: TOAST_ID, intent: 'warning', timeout: NO_AUTO_DISMISS }
+    )
   }, [dispatchToast, dismissToast, openLocalMods])
 
   const value = useMemo(() => ({ checkAndNotify }), [checkAndNotify])

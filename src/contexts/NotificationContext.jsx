@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { getUnreadCount } from '../services/workshopApi'
 import { useAuth } from './useAuth'
 import { setWsState as pushWsState } from '../services/netStatus'
+import { bestEffort } from '../services/appError'
 
 const NotificationContext = createContext(null)
 
@@ -22,16 +23,13 @@ export function NotificationProvider({ children }) {
       setUnread({ applications: 0, notifications: 0, messages: 0 })
       return
     }
-    try {
-      const res = await getUnreadCount(userId)
-      setUnread({
-        applications: res.applications || 0,
-        notifications: res.notifications || 0,
-        messages: res.messages || 0,
-      })
-    } catch {
-      // ignore
-    }
+    const res = await bestEffort(getUnreadCount(userId), '拉取未读数')
+    if (!res) return
+    setUnread({
+      applications: res.applications || 0,
+      notifications: res.notifications || 0,
+      messages: res.messages || 0,
+    })
   }, [])
 
   // 事件回调里不直接依赖最新闭包：用 ref 拿当前登录用户与刷新函数

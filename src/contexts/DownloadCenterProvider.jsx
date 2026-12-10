@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import DownloadCenterContext from './DownloadCenterContext'
+import { bestEffort } from '../services/appError'
 
 /** 运行中状态集合（与 Rust 侧 reset_stale_running_tasks 的口径一致） */
 const RUNNING_STATUSES = new Set(['pending', 'downloading', 'extracting', 'recording'])
@@ -112,30 +113,27 @@ export function DownloadCenterProvider({ children }) {
   }, [])
 
   // 挂载即恢复：把后端还在跑的任务拉回本地状态。
-  // 两个查询都失败不阻断 UI（离线开发模式下 MySQL 不可用也不影响本地任务）。
   useEffect(() => {
     let cancelled = false
     const restore = async () => {
-      try {
-        const rows = await invoke('db_list_subscription_tasks', { statusFilter: null, limit: 200 })
-        if (cancelled) return
+      // 两个查询都失败不阻断 UI（离线开发模式下 MySQL 不可用也不影响本地任务）
+      const rows = await bestEffort(
+        () => invoke('db_list_subscription_tasks', { statusFilter: null, limit: 200 }),
+        '恢复安装任务',
+      )
+      if (cancelled) return
+      if (rows) {
         insertMissing(
-          (rows || [])
+          rows
             .filter((r) => RUNNING_STATUSES.has(r.status))
             .map(normalizeInstall),
         )
-      } catch (e) {
-        console.warn('[DownloadCenter] 恢复安装任务失败:', e)
       }
-      try {
-        const rows = await invoke('db_list_archive_tasks')
-        if (cancelled) return
-        // 恢复出来的仅下载任务都是历史快照；打上标记，详情页据此不补弹 done toast。
-        insertMissing((rows || []).map((task) => ({ ...normalizeArchive(task), restored: true })))
-      } catch (e) {
-        // 旧版后端没有该命令时（热更新场景）静默跳过
-        console.warn('[DownloadCenter] 恢复仅下载任务失败:', e)
-      }
+      // 旧版后端没有该命令时（热更新场景）bestEffort 返回 null，静默跳过
+      const archiveRows = await bestEffort(() => invoke('db_list_archive_tasks'), '恢复仅下载任务')
+      if (cancelled || !archiveRows) return
+      // 恢复出来的仅下载任务都是历史快照；打上标记，详情页据此不补弹 done toast。
+      insertMissing(archiveRows.map((task) => ({ ...normalizeArchive(task), restored: true })))
     }
     restore()
     return () => { cancelled = true }
@@ -180,7 +178,8 @@ export function DownloadCenterProvider({ children }) {
 
   const cancelTask = useCallback(async (task) => {
     if (!task?.taskId) return
-    try {
+    // 取消失败只记日志：任务多半已经结束，弹提示反而让用户以为操作没生效
+    await bestEffort(async () => {
       if (task.kind === 'archive') {
         // path 用于"任务已结束、快照已摘除"的删缓存场景（完成后再点删除文件）：
         // 后端只接受下载目录内的路径，其它一律忽略
@@ -190,9 +189,7 @@ export function DownloadCenterProvider({ children }) {
       } else {
         await invoke('db_cancel_subscription', { task_id: task.taskId })
       }
-    } catch (e) {
-      console.warn('[DownloadCenter] 取消失败:', e)
-    }
+    }, '取消任务')
   }, [removeTask])
 
   // 详情页需要"某个 mod 下按语言索引的任务"：同一语言可能有历史终态 + 新任务，

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { getCurrentWindow, PhysicalSize, PhysicalPosition } from '@tauri-apps/api/window'
 import { getConfigs, setConfig } from '../services/dbHelper'
+import { bestEffort } from '../services/appError'
 import { isMobileUA } from './usePlatform'
 
 function debounce(fn, delay) {
@@ -11,22 +12,13 @@ function debounce(fn, delay) {
   }
 }
 
-// 窗口几何/侧栏状态不值得因为读失败阻断启动：统一吞掉错误并回默认值
+// 窗口几何/侧栏状态不值得因为读失败阻断启动：失败回默认值
 async function readConfig(keys) {
-  try {
-    return await getConfigs(keys)
-  } catch (e) {
-    console.warn('[usePersistUI] readConfig error:', e)
-    return {}
-  }
+  return (await bestEffort(getConfigs(keys), '读取界面配置')) || {}
 }
 
 async function writeConfig(key, value) {
-  try {
-    await setConfig(key, value)
-  } catch (e) {
-    console.warn('[usePersistUI] writeConfig error:', key, e)
-  }
+  await bestEffort(setConfig(key, value), `写入界面配置 ${key}`)
 }
 
 export function usePersistUI() {
@@ -67,7 +59,7 @@ export function usePersistUI() {
     ;(async () => {
       // 记录上次是否最大化：maximize 需延迟到 show() 之后执行（见下方说明）
       let wasMaximized = false
-      try {
+      await bestEffort(async () => {
         appWindow.current = getCurrentWindow()
 
         const cfg = await readConfig(['window_x', 'window_y', 'window_width', 'window_height', 'window_maximized'])
@@ -88,7 +80,7 @@ export function usePersistUI() {
         const saveWindowState = debounce(async () => {
           const win = appWindow.current
           if (!win) return
-          try {
+          await bestEffort(async () => {
             const maximized = await win.isMaximized()
             const minimized = await win.isMinimized()
             writeConfig('window_maximized', maximized ? 'true' : 'false')
@@ -107,34 +99,28 @@ export function usePersistUI() {
                 writeConfig('window_y', String(pos.y))
               }
             }
-          } catch (e) {
-            console.warn('[usePersistUI] saveWindowState error:', e)
-          }
+          }, '保存窗口状态')
         }, 600)
 
         unlistenResize = await appWindow.current.onResized(() => { saveWindowState() })
         unlistenMove = await appWindow.current.onMoved(() => { saveWindowState() })
-      } catch (e) {
-        console.warn('[usePersistUI] window init error:', e)
-      }
+      }, '恢复窗口几何')
       // 几何恢复完成、React 已挂载渲染，此时才显示窗口（启动时 visible:false），
       // 消除「默认尺寸白屏 → 跳变上次尺寸」的闪变；Rust 侧另有 4 秒兜底强制显示
-      try {
+      await bestEffort(async () => {
         await appWindow.current?.show()
         // maximize 必须在 show() 之后：Windows 上 SW_MAXIMIZE 会显示隐藏窗口，
         // 提前调用会在首帧渲染前露出白屏，破坏防闪变设计
-        if (wasMaximized) {
-          try { await appWindow.current.maximize() } catch (e) { console.warn('[usePersistUI] maximize error:', e) }
-        }
-      } catch (e) {
-        console.warn('[usePersistUI] show error:', e)
-      }
+        if (wasMaximized) await appWindow.current?.maximize()
+      }, '显示主窗口')
       setWindowReady(true)
     })()
 
     return () => {
-      unlistenResize?.then?.(fn => fn())
-      unlistenMove?.then?.(fn => fn())
+      // 上面的 onResized/onMoved 都已 await，拿到的是 UnlistenFn 本身而不是 Promise，
+      // 直接调用即可（旧的 ?.then?.() 在函数上没有 then，实际从没解绑过监听）
+      unlistenResize?.()
+      unlistenMove?.()
     }
   }, [])
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getConfig, setConfig } from '../services/dbHelper'
+import { bestEffort } from '../services/appError'
 
 /**
  * 读取并持久化一个数字配置（存 sqlite config 表）。
@@ -11,15 +12,11 @@ export function usePersistedNumber(key, { defaultValue = 3, min = 1, max = 10, l
   useEffect(() => {
     let cancelled = false
     const load = async () => {
-      try {
-        const raw = await getConfig(key)
-        if (cancelled || raw === null) return
-        const parsed = parseInt(raw, 10)
-        if (!Number.isNaN(parsed) && parsed >= min && parsed <= max) {
-          setValue(parsed)
-        }
-      } catch (e) {
-        console.warn(`[${logTag}] 读取 ${key} 失败:`, e)
+      const raw = await bestEffort(getConfig(key), `读取 ${key}`)
+      if (cancelled || raw === null) return
+      const parsed = parseInt(raw, 10)
+      if (!Number.isNaN(parsed) && parsed >= min && parsed <= max) {
+        setValue(parsed)
       }
     }
     load()

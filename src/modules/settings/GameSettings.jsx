@@ -27,6 +27,7 @@ import { getCdnStatus, setCdnMode } from '../../services/cdnApi'
 import { getApiLineStatus, setApiLineMode } from '../../services/apiLine'
 import { getLineStatus, setLineMode, probeLine, normalizeLineStatus } from '../../services/lineApi'
 import { hasNonAsciiPath } from '../../services/pathCheck'
+import { bestEffort } from '../../services/appError'
 import { Acknowledgments } from './Acknowledgments'
 import i18n from '../../i18n'
 import { checkVersion, checkGitHubUpdate, prepareUpdate, applyUpdate, getUpdateStatus, compareVersions, armPendingUpdate, cancelUpdate } from '../../services/updateApi'
@@ -205,27 +206,21 @@ export function GameSettings({ config, onConfigChange, appUpdateInfo }) {
   }
 
   const saveConfig = async (updates) => {
-    try {
+    // 写配置失败只影响"下次启动是否记得住"，当前操作照常生效
+    const ok = await bestEffort(async () => {
       for (const [key, value] of Object.entries(updates)) {
         await setConfig(key, value)
       }
-      onConfigChange?.(updates)
-    } catch (e) {
-      console.error('Failed to save config:', e)
-    }
+    }, '保存设置')
+    if (ok === null) return
+    onConfigChange?.(updates)
   }
 
   // Load pending update flag on mount
   useEffect(() => {
     (async () => {
-      try {
-        const value = await getConfig('pending_update')
-        if (value === 'true') {
-          setPendingUpdate(true)
-        }
-      } catch (e) {
-        console.warn('[Update] 读取待更新状态失败:', e)
-      }
+      const value = await bestEffort(getConfig('pending_update'), '读取待更新状态')
+      if (value === 'true') setPendingUpdate(true)
     })()
   }, [])
 
@@ -365,12 +360,11 @@ export function GameSettings({ config, onConfigChange, appUpdateInfo }) {
       // 确实存在更新的版本：保留"立即重启并更新"
       if (compareVersions(target, APP_VERSION) > 0) return
       // 过期残留：清理并退出"重启并更新"状态
-      try {
+      // 包一层 async 箭头：invoke 返回 () 时成功值是 null，不能拿返回值当成败判断
+      const cleared = await bestEffort(async () => {
         await invoke('db_clear_update')
-      } catch (e) {
-        console.warn('[Update] 清理过期更新任务失败:', e)
-        return
-      }
+      }, '清理过期更新任务')
+      if (cleared === null) return
       if (cancelled) return
       setPreparedVersion('')
       setPrepared(false)
@@ -486,30 +480,26 @@ export function GameSettings({ config, onConfigChange, appUpdateInfo }) {
   }
 
   const handleLater = async () => {
-    try {
-      await saveConfig({ pending_update: 'true' })
-      setPendingUpdate(true)
-      setPreparedVersion('')
-      setPrepared(false)
-    } catch (e) {
-      console.error('[Update] 保存待更新状态失败:', e)
-    }
+    await saveConfig({ pending_update: 'true' })
+    setPendingUpdate(true)
+    setPreparedVersion('')
+    setPrepared(false)
   }
 
   // 开发环境专用：清理已就绪的安装包与任务记录，重置回可再次选择下载源的状态
   const handleClearAndReset = async () => {
-    try {
+    // 清理失败就保持现状，不能把 UI 重置成"可重新下载"而库里记录还在
+    const cleared = await bestEffort(async () => {
       await invoke('db_clear_update')
-      setPreparedVersion('')
-      setPrepared(false)
-      setPendingUpdate(false)
-      setDownloadProgress(0)
-      setDownloadStage('')
-      setDownloadError('')
-      saveConfig({ pending_update: 'false' })
-    } catch (e) {
-      console.warn('[Update] 清理更新任务失败:', e)
-    }
+    }, '清理更新任务')
+    if (cleared === null) return
+    setPreparedVersion('')
+    setPrepared(false)
+    setPendingUpdate(false)
+    setDownloadProgress(0)
+    setDownloadStage('')
+    setDownloadError('')
+    saveConfig({ pending_update: 'false' })
   }
 
   const languageOptions = [
@@ -532,12 +522,9 @@ export function GameSettings({ config, onConfigChange, appUpdateInfo }) {
   const handleCdnModeChange = async (mode) => {
     const prev = cdnMode
     setCdnModeState(mode)
-    try {
-      await setCdnMode(mode)
-    } catch (e) {
-      console.error('Failed to switch cdn mode:', e)
-      setCdnModeState(prev)
-    }
+    // 切换失败回滚到上一个模式，不弹提示
+    const ok = await bestEffort(setCdnMode(mode), '切换 CDN 线路')
+    if (ok === null) setCdnModeState(prev)
   }
   const cdnLines = cdnInfo?.entries || []
   const cdnProbed = cdnLines.some((entry) => entry.latencyMs != null)
@@ -556,12 +543,9 @@ export function GameSettings({ config, onConfigChange, appUpdateInfo }) {
   const handleApiLineChange = async (mode) => {
     const prev = apiLine
     setApiLineInfo((s) => (s ? { ...s, mode } : s))
-    try {
-      setApiLineInfo(await setApiLineMode(mode))
-    } catch (e) {
-      console.error('Failed to switch api line:', e)
-      setApiLineInfo(prev)
-    }
+    const next = await bestEffort(setApiLineMode(mode), '切换接口线路')
+    if (next === null) setApiLineInfo(prev)
+    else setApiLineInfo(next)
   }
   const apiLineEntries = apiLine?.entries || []
   const apiLineActiveIndex = Math.max(
@@ -588,26 +572,19 @@ export function GameSettings({ config, onConfigChange, appUpdateInfo }) {
     const prev = lineStatus.mode
     setLineBusy(true)
     setLineStatus((s) => ({ ...s, mode }))
-    try {
-      setLineStatus(normalizeLineStatus(await setLineMode(mode)))
-    } catch (e) {
-      console.error('Failed to switch db line:', e)
-      setLineStatus((s) => ({ ...s, mode: prev }))
-    } finally {
-      setLineBusy(false)
-    }
+    const next = await bestEffort(setLineMode(mode), '切换数据库线路')
+    if (next === null) setLineStatus((s) => ({ ...s, mode: prev }))
+    else setLineStatus(normalizeLineStatus(next))
+    setLineBusy(false)
   }
   const handleLineProbe = async () => {
     setLineBusy(true)
-    try {
-      setLineStatus(normalizeLineStatus(await probeLine()))
-    } catch (e) {
-      console.error('Failed to probe db line:', e)
-    } finally {
-      // 探测失败时也重新拉一次状态：后端可能已记录冷却/降级原因
-      getLineStatus().then((s) => setLineStatus(normalizeLineStatus(s))).catch(() => {})
-      setLineBusy(false)
-    }
+    const probed = await bestEffort(() => probeLine(), '探测数据库线路')
+    if (probed !== null) setLineStatus(normalizeLineStatus(probed))
+    // 探测失败时也重新拉一次状态：后端可能已记录冷却/降级原因
+    // getLineStatus 自己吞错并返回 null，normalizeLineStatus(null) 会补安全默认值
+    setLineStatus(normalizeLineStatus(await getLineStatus()))
+    setLineBusy(false)
   }
   const lineModeOptions = [
     { value: 'auto', label: t('settings.dbLineAuto') },

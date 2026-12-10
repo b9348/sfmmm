@@ -9,6 +9,7 @@ import {
   Star24Regular,
 } from '@fluentui/react-icons'
 import { listLikedMods, listRatedMods, listLikedDiscussions, getModDetail, getDiscussionDetail, getDeviceId } from '../../services/workshopApi'
+import { bestEffort, runTask } from '../../services/appError'
 import {
   loadLikedModsFromCache, saveLikedModsToCache,
 } from '../../services/likedModsCache'
@@ -96,16 +97,17 @@ export function LikeRecords({ panel, visible = true }) {
   const refreshLiked = useCallback(async () => {
     setLikedLoading(true)
     setLikedError('')
-    try {
-      const data = await listLikedMods({ device_id: deviceIdRef.current, lang: 'zh' })
+    // 失败就地展示在栏位里（AsyncView/错误文案），不弹全局 toast
+    const data = await runTask(() => listLikedMods({ device_id: deviceIdRef.current, lang: 'zh' }), {
+      silent: true,
+      onError: (e) => setLikedError(e.message),
+    })
+    if (data) {
       const list = data.mods || []
       setLikedMods(list)
-      await saveLikedModsToCache(list)
-    } catch (e) {
-      setLikedError(e.message)
-    } finally {
-      setLikedLoading(false)
+      await bestEffort(saveLikedModsToCache(list), '写点赞缓存')
     }
+    setLikedLoading(false)
   }, [])
 
   // 查远程库并回写 SQLite 缓存（评分栏，按用户维度）
@@ -113,16 +115,16 @@ export function LikeRecords({ panel, visible = true }) {
     if (!user) return
     setRatedLoading(true)
     setRatedError('')
-    try {
-      const data = await listRatedMods({ user_id: user.user_id, lang: 'zh' })
+    const data = await runTask(() => listRatedMods({ user_id: user.user_id, lang: 'zh' }), {
+      silent: true,
+      onError: (e) => setRatedError(e.message),
+    })
+    if (data) {
       const list = data.mods || []
       setRatedMods(list)
-      await saveRatedModsToCache(list, user.user_id)
-    } catch (e) {
-      setRatedError(e.message)
-    } finally {
-      setRatedLoading(false)
+      await bestEffort(saveRatedModsToCache(list, user.user_id), '写评分缓存')
     }
+    setRatedLoading(false)
   }, [user])
 
   // 查远程库（点赞讨论帖右栏；讨论点赞无本地缓存）
@@ -130,14 +132,12 @@ export function LikeRecords({ panel, visible = true }) {
     if (!user) return
     setLikedDiscussionsLoading(true)
     setLikedDiscussionsError('')
-    try {
-      const data = await listLikedDiscussions({ user_id: user.user_id })
-      setLikedDiscussions(data.discussions || [])
-    } catch (e) {
-      setLikedDiscussionsError(e.message)
-    } finally {
-      setLikedDiscussionsLoading(false)
-    }
+    const data = await runTask(() => listLikedDiscussions({ user_id: user.user_id }), {
+      silent: true,
+      onError: (e) => setLikedDiscussionsError(e.message),
+    })
+    if (data) setLikedDiscussions(data.discussions || [])
+    setLikedDiscussionsLoading(false)
   }, [user])
 
   // 读 SQLite 缓存（缓存为空时查一次远程库填充）
@@ -184,12 +184,11 @@ export function LikeRecords({ panel, visible = true }) {
       key: `likes-mod:${panel}:${mod.id}`,
       enter: () => { setDetailMod(mod); setDetailPanel(panel) },
     })
-    try {
-      const res = await getModDetail(mod.id, 'zh', user?.user_id ?? null, deviceIdRef.current)
-      setDetailMod(res.data?.mod || mod)
-    } catch {
-      setDetailMod(mod)
-    }
+    const res = await bestEffort(
+      getModDetail(mod.id, 'zh', user?.user_id ?? null, deviceIdRef.current),
+      '读取模组详情',
+    )
+    setDetailMod(res?.data?.mod || mod)
   }
 
   // 点进讨论详情：强制走网络拿最新数据（编辑/点赞后不展示旧缓存）
@@ -198,12 +197,11 @@ export function LikeRecords({ panel, visible = true }) {
       key: `likes-discuss:${d.id}`,
       enter: () => setDetailDiscussion(d),
     })
-    try {
-      const res = await getDiscussionDetail(d.id, user?.user_id, { force: true })
-      setDetailDiscussion(res.data || d)
-    } catch {
-      setDetailDiscussion(d)
-    }
+    const res = await bestEffort(
+      getDiscussionDetail(d.id, user?.user_id, { force: true }),
+      '读取讨论详情',
+    )
+    setDetailDiscussion(res?.data || d)
   }
 
   const handleDiscussionBack = async () => {

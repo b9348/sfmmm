@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getConfig, setConfig } from '../services/dbHelper'
+import { bestEffort } from '../services/appError'
 
 /**
  * 可拖拽调整高度并持久化到 sqlite config 表。
@@ -26,17 +27,13 @@ export function usePersistedHeight(key, {
   useEffect(() => {
     let cancelled = false
     ;(async () => {
-      try {
-        const raw = await getConfig(key)
-        if (cancelled || raw === null) return
-        const parsed = parseInt(raw, 10)
-        if (Number.isNaN(parsed)) return
-        const clamped = Math.min(max, Math.max(min, parsed))
-        lastSavedRef.current = clamped
-        setHeight(clamped)
-      } catch (e) {
-        console.warn(`[${logTag}] 读取 ${key} 失败:`, e)
-      }
+      const raw = await bestEffort(getConfig(key), `读取 ${key}`)
+      if (cancelled || raw === null) return
+      const parsed = parseInt(raw, 10)
+      if (Number.isNaN(parsed)) return
+      const clamped = Math.min(max, Math.max(min, parsed))
+      lastSavedRef.current = clamped
+      setHeight(clamped)
     })()
     return () => { cancelled = true }
   }, [key, min, max, logTag])

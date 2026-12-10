@@ -14,7 +14,7 @@ import {
   modEditWorkspaceKey,
 } from '../../../services/workshopApi'
 import { useUserNav } from '../../../contexts/useUserNav'
-import { localizeError } from '../../../utils/localizeError'
+import { localizeError } from '../../../services/appError'
 import { formatBytes } from '../../../utils/formatSpeed'
 import { LANG_LABELS } from '../../../i18n/languages'
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog'

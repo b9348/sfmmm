@@ -10,6 +10,7 @@ import {
 import { useAuth } from '../../contexts/useAuth'
 import { useNotification } from '../../contexts/NotificationContext'
 import { listApplications, handleApplication, getMyNotifications, markRead } from '../../services/workshopApi'
+import { useAsyncAction } from '../../hooks/useAsyncAction'
 import { Pagination, EmptyState, UserLink, OfflineCacheNotice, FloatingActions, ImageWithLoading } from '../../components'
 import { extractFirstImage } from '../../utils/extractFirstImage'
 import {
@@ -301,38 +302,26 @@ export default function ApplicationsPage({ onNavigate, panel, visible = true }) 
     if (panel === 'apps') fetchPendingApps(true)
   }, [notifySeq, visible, isLoggedIn, user, panel, notifPage, fetchNotifs, fetchPendingApps])
 
-  const handleApprove = async (appId) => {
-    try {
-      await handleApplication({ author_id: user.user_id, app_id: appId, action: 'approve' })
-      // 审批后该申请不再属于 pending，本地移除，避免整表重拉打断列表
-      setApps((prev) => prev.filter((a) => a.id !== appId))
-      setTotalApps((prev) => Math.max(0, prev - 1))
-    } catch (e) {
-      alert(e.message)
-    }
-  }
+  const [, handleApprove] = useAsyncAction(async (appId) => {
+    await handleApplication({ author_id: user.user_id, app_id: appId, action: 'approve' })
+    // 审批后该申请不再属于 pending，本地移除，避免整表重拉打断列表
+    setApps((prev) => prev.filter((a) => a.id !== appId))
+    setTotalApps((prev) => Math.max(0, prev - 1))
+  })
 
-  const handleDeny = async (appId) => {
-    try {
-      await handleApplication({ author_id: user.user_id, app_id: appId, action: 'deny' })
-      setApps((prev) => prev.filter((a) => a.id !== appId))
-      setTotalApps((prev) => Math.max(0, prev - 1))
-    } catch (e) {
-      alert(e.message)
-    }
-  }
+  const [, handleDeny] = useAsyncAction(async (appId) => {
+    await handleApplication({ author_id: user.user_id, app_id: appId, action: 'deny' })
+    setApps((prev) => prev.filter((a) => a.id !== appId))
+    setTotalApps((prev) => Math.max(0, prev - 1))
+  })
 
-  const handleMarkAllRead = async () => {
-    try {
-      await markRead({ user_id: user.user_id, target_type: 'notification' })
-      // 已读状态同步回写本地缓存（entity/ids 传空 = 缓存中该用户全部通知）
-      markNotificationsReadInCache(user.user_id, null, null)
-      setNotifs((prev) => prev.map((n) => ({ ...n, is_read: true })))
-      refreshUnread(user.user_id)
-    } catch (e) {
-      alert(e.message)
-    }
-  }
+  const [, handleMarkAllRead] = useAsyncAction(async () => {
+    await markRead({ user_id: user.user_id, target_type: 'notification' })
+    // 已读状态同步回写本地缓存（entity/ids 传空 = 缓存中该用户全部通知）
+    markNotificationsReadInCache(user.user_id, null, null)
+    setNotifs((prev) => prev.map((n) => ({ ...n, is_read: true })))
+    refreshUnread(user.user_id)
+  })
 
   const totalAppPages = Math.ceil(totalApps / PAGE_SIZE)
   const totalNotifPages = Math.ceil(totalNotifs / PAGE_SIZE)

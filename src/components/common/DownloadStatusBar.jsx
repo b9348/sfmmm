@@ -28,7 +28,7 @@ import { useDownloadCenter } from '../../contexts/useDownloadCenter'
 import { useUserNav } from '../../contexts/useUserNav'
 import { BOTTOM_TOASTER_ID } from './bottomToast'
 import { formatSpeed } from '../../utils/formatSpeed'
-import { localizeError } from '../../utils/localizeError'
+import { localizeError } from '../../services/appError'
 
 // 满不透明度保持时长：任务出现后 2s、鼠标移出后 2s
 const SOLID_HOLD_MS = 2000

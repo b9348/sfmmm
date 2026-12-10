@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import GameMasterContext from './GameMasterContext'
 import { getGameMasters } from '../services/workshopApi'
 import { CACHE_INVALIDATED_EVENT } from '../services/dbCall'
+import { bestEffort, runTask } from '../services/appError'
 
 // 首次拉取失败后的重试间隔：免费云库排队/超时很常见，
 // 失败即保持空集合会让整个会话都没有角标（只在下次启动才会重试）
@@ -43,18 +44,16 @@ export function GameMasterProvider({ children }) {
       return
     }
     runningRef.current = true
-    try {
+    // 失败只记日志：大神角标是辅助信息，不该弹提示打扰用户
+    await bestEffort(async () => {
       do {
         pendingRef.current = false
         const seq = ++seqRef.current
         const { list } = await getGameMasters({ force: true })
         if (seq === seqRef.current) applyList(list)
       } while (pendingRef.current)
-    } catch (e) {
-      console.warn('[GameMaster] 刷新大神列表失败:', e)
-    } finally {
-      runningRef.current = false
-    }
+    }, '刷新大神列表')
+    runningRef.current = false
   }, [applyList])
 
   useEffect(() => {
@@ -63,7 +62,9 @@ export function GameMasterProvider({ children }) {
 
     const load = async () => {
       const seq = ++seqRef.current
-      try {
+      // 首次拉取失败按 RETRY_DELAY_MS 重试：免费云库排队/超时很常见，
+      // 失败即保持空集合会让整个会话都没有角标
+      await runTask(async () => {
         const { list, res } = await getGameMasters()
         if (cancelled || seq !== seqRef.current) return
         applyList(list)
@@ -71,10 +72,12 @@ export function GameMasterProvider({ children }) {
         // 不消费它的话，缓存里的旧集合会一直生效，新达标用户不会打标
         const fresh = await res?.__revalidate
         if (!cancelled && seq === seqRef.current && fresh) applyList(fresh.data?.user_ids)
-      } catch (e) {
-        console.warn('[GameMaster] 加载大神列表失败:', e)
-        if (!cancelled) retryTimer = setTimeout(() => { if (!cancelled) refresh() }, RETRY_DELAY_MS)
-      }
+      }, {
+        silent: true,
+        onError: () => {
+          if (!cancelled) retryTimer = setTimeout(() => { if (!cancelled) refresh() }, RETRY_DELAY_MS)
+        },
+      })
     }
     load()
 
