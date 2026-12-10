@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.2.51"
+version = "1.2.52"
 description = "A Tauri App"
 authors = ["you"]
 license = ""

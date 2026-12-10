@@ -48,6 +48,13 @@ Axum 服务端（另一个仓库）
 - 版本号需保持一致（`package.json` 恒为 0.0.0 不参与）：`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`src/version.js`、`src-tauri/tauri.android.conf.json`。
 - 装过 `pnpm hooks:install` 的克隆上，pre-commit 每次提交会把补丁号 +1 并自动 `git add` 上述四个文件与 `src-tauri/Cargo.lock`（合并提交、只改版本文件、`SFMMM_SKIP_VERSION_BUMP=1` 时跳过）；`tauri.android.conf.json` 会无条件跟随前三者，即使之前落后也会同步。没装钩子的克隆仍需手工保持一致。
 
+## 前端错误处理
+
+- 唯一出口是 `src/services/appError.js`：`describeError` 出文案、`reportError` 弹底部 toast、`runTask`/`bestEffort` 执行任务。`dbCall` 已把 `[DBERR:CODE]` 归一到 `error.dbErrorCode` 并剥掉前缀，取文案不要再解析原始错误串。页面不要 catch 后只 `console.warn`，也不要自己拼 toast。
+- 组件里的用户操作异步任务用 `src/hooks/useAsyncAction.js`（`[pending, run]`，重复触发自动忽略）；需要在弹窗/栏位就地展示错误时传 `silent: true` 并用 `onError` 收尾（如存档还原的 `CONFLICT:` 转确认框）。
+- `bestEffort` 只给后台杂务（持久化/缓存/预取）。await 之后还有必须执行的收尾（复位 in-flight 锁、loading）时传 thunk `() => promise`；成功值本身可能为 null 的命令（Rust `()`）要包一层 `async () => { await ... }`，否则成功会被当成失败。
+- 页内加载失败用 `AsyncView` 的 `error`/`onRetry` 就地展示，不占用全局 toast。
+
 ## 其他约定
 
 - i18n：`src/i18n/locales/{zh,en,ja}.json` 三份都要加 key。
