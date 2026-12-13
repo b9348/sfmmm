@@ -503,19 +503,25 @@ export async function addComment({ mod_id, author_id, content, parent_id, reply_
   return { success: true, data: res.data }
 }
 
-export async function setCommentLog({ comment_id, author_id, log }) {
+export async function setCommentLog({ comment_id, author_id, log, scope }) {
   const res = await dbCall('db_set_comment_log', {
     comment_id,
     author_id,
     log_url: log?.url || '',
     log_size: log?.size ?? null,
     log_name: log?.name || null,
+    // 省略 scope 时服务端按模组评论处理；讨论区显式传 discussion
+    scope: scope || null,
   })
   return { success: true, data: res.data }
 }
 
-export async function deleteCommentLog({ comment_id, author_id }) {
-  const res = await dbCall('db_delete_comment_log', { comment_id, author_id })
+export async function deleteCommentLog({ comment_id, author_id, scope }) {
+  const res = await dbCall('db_delete_comment_log', {
+    comment_id,
+    author_id,
+    scope: scope || null,
+  })
   return { success: true, data: res.data }
 }
 

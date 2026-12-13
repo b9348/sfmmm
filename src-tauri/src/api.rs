@@ -632,7 +632,11 @@ pub async fn client_policy() -> Result<Value, String> {
 /// 上传进度回调类型。
 pub type UploadProgressFn = std::sync::Arc<dyn Fn(u64, u64) + Send + Sync + 'static>;
 
-fn upload_mime(file_name: &str) -> &'static str {
+fn upload_mime(file_name: &str, folder: &str) -> &'static str {
+    // 评论附件全类型放开：一律按二进制下载，避免 .html/.svg 等被浏览器内联渲染。
+    if folder == "sfm/logs" || folder.starts_with("sfm/logs/") {
+        return "application/octet-stream";
+    }
     match file_name
         .rsplit('.')
         .next()
@@ -648,6 +652,24 @@ fn upload_mime(file_name: &str) -> &'static str {
         "json" => "application/json",
         _ => "application/octet-stream",
     }
+}
+
+/// RFC 5987 的 `filename*` 编码（不引入额外依赖）。
+fn rfc5987_encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric()
+            || matches!(
+                byte,
+                b'!' | b'#' | b'$' | b'&' | b'+' | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~'
+            )
+        {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 fn upload_error_text(status: reqwest::StatusCode, text: &str) -> String {
@@ -730,12 +752,19 @@ async fn upload_file_direct(
         .await
         .map_err(|e| format!("打开待上传文件失败: {e}"))?;
     let body = reqwest::Body::wrap_stream(file_stream(file, total, on_progress));
-    let put = upload_http()
+    let mut put = upload_http()
         .put(&upload_url)
         .header(reqwest::header::CONTENT_LENGTH, total)
-        .header(reqwest::header::CONTENT_TYPE, upload_mime(file_name))
-        .body(body)
-        .send();
+        .header(reqwest::header::CONTENT_TYPE, upload_mime(file_name, folder));
+    if folder == "sfm/logs" || folder.starts_with("sfm/logs/") {
+        // 对象存储侧也固定为附件下载；文件名只用于下载时的展示。
+        let encoded = rfc5987_encode(file_name);
+        put = put.header(
+            reqwest::header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"attachment\"; filename*=UTF-8''{encoded}"),
+        );
+    }
+    let put = put.body(body).send();
     let put_resp = match tokio::time::timeout(Duration::from_secs(1800), put).await {
         Ok(Ok(resp)) => resp,
         Ok(Err(e)) => {

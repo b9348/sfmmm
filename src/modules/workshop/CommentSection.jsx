@@ -7,11 +7,14 @@ import {
 } from '@fluentui/react-components'
 import {
   Send24Regular, Delete24Regular, Edit24Regular, ArrowReply24Regular,
-  ArrowDownload24Regular,
+  ArrowDownload24Regular, Attach24Regular,
 } from '@fluentui/react-icons'
+import { open } from '@tauri-apps/plugin-dialog'
+import { readFile, stat } from '@tauri-apps/plugin-fs'
 import { resolvePendingImagesInMarkdown, stripPendingUrls, cleanupImagesFromImgbed, extractImgbedUrls, deleteUploadedImages } from '../../services/imageApi'
 import { getConfig, setConfig } from '../../services/dbHelper'
 import { inspectGameLog, uploadGameLog, deleteGameLog, MAX_GAME_LOG_BYTES, GAME_LOG_RELATIVE_PATH } from '../../services/gameLog'
+import { uploadBlobViaTempFile } from '../../services/imgbedUpload'
 import { openExternalUrl } from '../../utils/externalLinks'
 import { formatBytes } from '../../utils/formatSpeed'
 import { useAuth } from '../../contexts/useAuth'
@@ -27,6 +30,25 @@ import { useMediaQuery } from '../../hooks/useMediaQuery'
 
 const MAX_COMMENT_LENGTH = 3000
 const MAX_REPLY_LENGTH = 3000
+// 与服务端 storage.rs 的最小 denylist 保持一致（可执行/网页类型，大小写不敏感）
+const DENIED_ATTACHMENT_EXTENSIONS = new Set([
+  'exe', 'dll', 'com', 'scr', 'msi', 'msp', 'bat', 'cmd', 'ps1', 'vbs', 'vbe', 'js', 'jse',
+  'mjs', 'wsf', 'wsh', 'hta', 'html', 'htm', 'xhtml', 'svg', 'wasm', 'jar', 'apk', 'sh',
+  'bash', 'py', 'lnk', 'reg',
+])
+
+function attachmentExt(name) {
+  const idx = String(name || '').lastIndexOf('.')
+  return idx >= 0 ? String(name).slice(idx + 1).toLowerCase() : ''
+}
+
+function isDeniedAttachment(name) {
+  return DENIED_ATTACHMENT_EXTENSIONS.has(attachmentExt(name))
+}
+
+function basenameOf(path) {
+  return String(path || '').split(/[\\/]/).pop() || 'attachment'
+}
 // 缩进层级上限：再深就不再加 32px 栏（不画头像/竖线），避免正文被挤出屏幕
 const MAX_INDENT_DEPTH = 8
 
@@ -46,7 +68,7 @@ function LogAttachment({ log, onDelete, deleting = false }) {
       <ArrowDownload24Regular style={{ flexShrink: 0 }} />
       <div className={styles.logCardMain}>
         <Text size={200} weight="semibold" className={styles.logCardName}>
-          {log.file_name || 'LogOutput.log'} · {formatBytes(log.size)}
+          {log.file_name || t('workshop.logFileFallback')} · {formatBytes(log.size)}
         </Text>
         <Text size={100} className={styles.logInfoText}>
           {t('workshop.logUploadedAt', { time: log.uploaded_at || '-' })}
@@ -298,8 +320,8 @@ function CommentEditor({ heightKey, hint, fill = false, ...props }) {
  *   api.replies({ comment_id, page, page_size }) → { replies, total }
  *   api.edit({ comment_id, author_id, content })
  *   api.del({ comment_id, author_id })
- *   api.setLog({ comment_id, author_id, log }) → { data: { comment_id, log } }（可选，仅 enableLogAttach）
- *   api.deleteLog({ comment_id, author_id }) → { data: { comment_id, deleted } }（可选，仅 enableLogAttach）
+ *   api.setLog({ comment_id, author_id, log }) → { data: { comment_id, log } }（可选，仅 enableLogAttach；讨论区由 adapter 注入 scope）
+ *   api.deleteLog({ comment_id, author_id }) → { data: { comment_id, deleted } }（可选，仅 enableLogAttach；讨论区由 adapter 注入 scope）
  * @param {number|string} targetId 评论挂载的实体 ID（mod_id / discussion_id）
  * @param {string} [folderPrefix='sfm'] 图床目录前缀（mod='sfm'，讨论区='sfmmm/discourse'）
  * @param {number|string} [ownerId] 内容楼主 ID（讨论区为帖子作者）：楼主可删除帖下所有一楼与楼中楼；同时楼中楼的层主（一楼作者）可删除自己一楼收到的回复
@@ -629,15 +651,27 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
     return () => clearTimeout(timer)
   }, [replyTo])
 
-  // 勾选“上传日志”时才探测固定路径：同时检查是否存在、尺寸、最后写入时间。
-  // 不预检、不放“重新检测”按钮；用户取消勾选再重新勾选即可刷新状态。
+  // 勾选“上传日志”时探测固定路径：同时检查是否存在、尺寸、最后写入时间。
+  // 也可以点“选择文件”改用任意文件（≤2 MB），两者共用同一套上传/保留策略。
   const logProblem = (check) => {
     if (check?.error) {
       return check.error.includes('GAME_DIR_INVALID')
         ? t('workshop.logNoGamePath')
         : check.error
     }
-    if (!check?.info) return t('workshop.logChecking')
+    if (!check) return t('workshop.logChecking')
+    if (check.kind === 'file') {
+      const info = check.info
+      if (!info) return t('workshop.logChecking')
+      if (isDeniedAttachment(info.name)) return t('workshop.logDeniedType')
+      if (info.size != null && info.size === 0) return t('workshop.logEmpty')
+      if (info.size != null && info.size > MAX_GAME_LOG_BYTES) {
+        return t('workshop.logTooLarge', { size: formatBytes(info.size) })
+      }
+      if (!check.path) return t('workshop.logMissingFile')
+      return ''
+    }
+    if (!check.info) return t('workshop.logChecking')
     if (!check.info.exists) return t('workshop.logMissing', { path: GAME_LOG_RELATIVE_PATH })
     if (check.info.size === 0) return t('workshop.logEmpty')
     if (check.info.size > MAX_GAME_LOG_BYTES) {
@@ -649,6 +683,14 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
   const logCheckMessage = (check) => {
     const problem = logProblem(check)
     if (problem) return problem
+    if (check.kind === 'file') {
+      const when = check.info.mtime ? formatLocalDateTime(new Date(check.info.mtime)) : '-'
+      return t('workshop.logPickedFile', {
+        name: check.info.name,
+        size: check.info.size == null ? '-' : formatBytes(check.info.size),
+        time: when,
+      })
+    }
     const info = check.info
     return t('workshop.logFileInfo', {
       path: GAME_LOG_RELATIVE_PATH,
@@ -667,11 +709,11 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       setCheck(null)
       return
     }
-    setCheck({ info: null, error: '' })
+    setCheck({ kind: 'game', info: null, error: '' })
     try {
       const info = await inspectGameLog()
       if (!mountedRef.current || seq !== seqRef.current) return
-      setCheck({ info, error: '' })
+      setCheck({ kind: 'game', info, error: '' })
       if (info.size > MAX_GAME_LOG_BYTES) {
         const alertKey = String(info.size)
         if (logAlertedRef.current !== alertKey) {
@@ -684,7 +726,51 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       }
     } catch (e) {
       if (mountedRef.current && seq === seqRef.current) {
-        setCheck({ info: null, error: e?.message || String(e) })
+        setCheck({ kind: 'game', info: null, error: e?.message || String(e) })
+      }
+    }
+  }
+
+  // 选择一个本地文件作为附件：只读取 stat，发送时才读内容上传，避免长期占用内存。
+  const pickAttachmentFor = async (setEnabled, setCheck, seqRef) => {
+    const seq = seqRef.current + 1
+    seqRef.current = seq
+    setLogUploadError(null)
+    try {
+      const selected = await open({ multiple: false, directory: false })
+      if (!selected) return
+      const path = Array.isArray(selected) ? selected[0] : selected
+      const name = basenameOf(path)
+      let size = null
+      let mtime = null
+      let statFailed = false
+      try {
+        const info = await stat(path)
+        size = Number(info.size) || 0
+        mtime = info.mtime || null
+      } catch {
+        // 无法 stat 就不读取内容，避免把未知大小的大文件一次性读进内存。
+        statFailed = true
+      }
+      if (!mountedRef.current || seq !== seqRef.current) return
+      setEnabled(true)
+      setCheck({
+        kind: 'file',
+        info: { name, path, size, mtime },
+        path,
+        error: statFailed && !isDeniedAttachment(name) ? t('workshop.logMissingFile') : '',
+      })
+      if (isDeniedAttachment(name)) {
+        showNotice(t('workshop.logDeniedType'), t('workshop.noticeTitle'))
+      } else if (size != null && size > MAX_GAME_LOG_BYTES) {
+        showNotice(
+          t('workshop.logTooLarge', { size: formatBytes(size) }),
+          t('workshop.logTooLargeTitle'),
+        )
+      }
+    } catch (e) {
+      if (mountedRef.current && seq === seqRef.current) {
+        showNotice(t('workshop.logPickFailed') + describeError(e, t))
       }
     }
   }
@@ -705,22 +791,16 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
   const editLogBlocked = enableLogAttach && editLogEnabled && !!logProblem(editLogCheck)
 
   // 真正上传只发生在点击“发送/保存”时；勾选阶段只检测，不产生云端文件。
-  const uploadCheckedLog = async (check) => {
-    const info = check?.info
-    if (!info?.exists) throw new Error(t('workshop.logMissing', { path: GAME_LOG_RELATIVE_PATH }))
-    if (info.size === 0) throw new Error(t('workshop.logEmpty'))
-    if (info.size > MAX_GAME_LOG_BYTES) {
-      throw new Error(t('workshop.logTooLarge', { size: formatBytes(info.size) }))
-    }
+  const runLogUpload = async (upload) => {
     setLogUploading(true)
     setLogProgress(0)
     setLogUploadError(null)
     const uploadTarget = targetIdRef.current
     try {
-      const res = await uploadGameLog((loaded, total) => {
+      const res = await upload((loaded, total) => {
         if (mountedRef.current && total) setLogProgress(loaded / total)
       })
-      // 组件已卸载、切了模组或退出了登录：不再继续挂日志，直接回收刚上传的文件。
+      // 组件已卸载、切了模组或退出了登录：不再继续挂附件，直接回收刚上传的文件。
       if (!mountedRef.current || uploadTarget !== targetIdRef.current || !loggedInRef.current) {
         deleteGameLog(res.url)
         throw new Error(t('workshop.logUploadAborted'))
@@ -732,6 +812,45 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
     } finally {
       if (mountedRef.current) setLogUploading(false)
     }
+  }
+
+  const uploadCheckedLog = async (check) => {
+    if (check?.kind === 'file') {
+      const info = check.info
+      if (check.error) throw new Error(check.error)
+      if (!check.path || !info) throw new Error(t('workshop.logMissingFile'))
+      if (isDeniedAttachment(info.name)) throw new Error(t('workshop.logDeniedType'))
+      if (info.size != null && info.size === 0) throw new Error(t('workshop.logEmpty'))
+      if (info.size != null && info.size > MAX_GAME_LOG_BYTES) {
+        throw new Error(t('workshop.logTooLarge', { size: formatBytes(info.size) }))
+      }
+      return runLogUpload(async (onProgress) => {
+        const bytes = await readFile(check.path)
+        // stat 只是选择阶段的提示；以真正读到内存的字节数为准，避免文件在
+        // stat 与上传之间变化导致服务端“登记大小不一致”。
+        const size = bytes.byteLength
+        if (!size) throw new Error(t('workshop.logEmpty'))
+        if (size > MAX_GAME_LOG_BYTES) {
+          throw new Error(t('workshop.logTooLarge', { size: formatBytes(size) }))
+        }
+        const res = await uploadBlobViaTempFile(new Blob([bytes]), {
+          folder: 'sfm/logs',
+          fileName: info.name,
+          onProgress,
+        })
+        const url = res.publicUrl || res.url
+        if (!url) throw new Error(t('workshop.logUploadFailed'))
+        return { url, size, file_name: info.name }
+      })
+    }
+
+    const info = check?.info
+    if (!info?.exists) throw new Error(t('workshop.logMissing', { path: GAME_LOG_RELATIVE_PATH }))
+    if (info.size === 0) throw new Error(t('workshop.logEmpty'))
+    if (info.size > MAX_GAME_LOG_BYTES) {
+      throw new Error(t('workshop.logTooLarge', { size: formatBytes(info.size) }))
+    }
+    return runLogUpload((onProgress) => uploadGameLog(onProgress))
   }
 
   // 上传成功但“挂到评论”失败：只有这条评论原本没有日志时才敢摘记录并删文件；
@@ -839,7 +958,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
             log: {
               url: uploadedLog.url,
               size: uploadedLog.size,
-              name: uploadedLog.file_name || 'LogOutput.log',
+              name: uploadedLog.file_name || newLogCheck?.info?.name || 'attachment',
             },
           })
           attachedLog = logRes.data.log || null
@@ -1148,7 +1267,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
             log: {
               url: uploadedLog.url,
               size: uploadedLog.size,
-              name: uploadedLog.file_name || 'LogOutput.log',
+              name: uploadedLog.file_name || editLogCheck?.info?.name || 'attachment',
             },
           })
           attachedLog = logRes.data.log || null
@@ -1539,12 +1658,23 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
           />
           {enableLogAttach && (
             <div className={styles.logBox}>
-              <Checkbox
-                checked={newLogEnabled}
-                onChange={(_, d) => handleToggleNewLog(d.checked)}
-                label={t('workshop.logAttach')}
-                disabled={submitting || logUploading}
-              />
+              <div className={styles.logRow}>
+                <Checkbox
+                  checked={newLogEnabled}
+                  onChange={(_, d) => handleToggleNewLog(d.checked)}
+                  label={t('workshop.logAttach')}
+                  disabled={submitting || logUploading}
+                />
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  icon={<Attach24Regular />}
+                  disabled={submitting || logUploading}
+                  onClick={() => pickAttachmentFor(setNewLogEnabled, setNewLogCheck, newLogInspectSeqRef)}
+                >
+                  {t('workshop.logPickFile')}
+                </Button>
+              </div>
               {newLogEnabled && (
                 <div className={styles.logRow}>
                   <Text
@@ -1664,12 +1794,23 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
                             onDelete={() => handleDeleteCommentLog(c.id)}
                           />
                         )}
-                        <Checkbox
-                          checked={editLogEnabled}
-                          onChange={(_, d) => handleToggleEditLog(d.checked)}
-                          label={c.log ? t('workshop.logReplace') : t('workshop.logAttach')}
-                          disabled={logUploading || logDeleting}
-                        />
+                        <div className={styles.logRow}>
+                          <Checkbox
+                            checked={editLogEnabled}
+                            onChange={(_, d) => handleToggleEditLog(d.checked)}
+                            label={c.log ? t('workshop.logReplace') : t('workshop.logAttach')}
+                            disabled={logUploading || logDeleting}
+                          />
+                          <Button
+                            size="small"
+                            appearance="subtle"
+                            icon={<Attach24Regular />}
+                            disabled={logUploading || logDeleting}
+                            onClick={() => pickAttachmentFor(setEditLogEnabled, setEditLogCheck, editLogInspectSeqRef)}
+                          >
+                            {t('workshop.logPickFile')}
+                          </Button>
+                        </div>
                         {editLogEnabled && (
                           <div className={styles.logRow}>
                             <Text

@@ -9,7 +9,7 @@ import {
 import {
   likeDiscussion, unlikeDiscussion, boostDiscussion, unboostDiscussion, deleteDiscussion, getDiscussionDetail,
   addDiscussionComment, getDiscussionComments, getDiscussionReplies, editDiscussionComment, deleteDiscussionComment,
-  locateDiscussionComment,
+  locateDiscussionComment, setCommentLog, deleteCommentLog,
 } from '../../services/workshopApi'
 import { showBottomToast } from '../../components/common/bottomToast'
 import { useAsyncAction } from '../../hooks/useAsyncAction'
@@ -129,6 +129,9 @@ export function DiscussionDetailPage({ discussion, onBack, scrollToCommentId, on
     locate: (args) => locateDiscussionComment({ comment_id: args.comment_id, top_sort_order: args.top_sort_order, reply_sort_order: args.reply_order }),
     edit: (args) => editDiscussionComment({ comment_id: args.comment_id, author_id: args.author_id, content: args.content }),
     del: (args) => deleteDiscussionComment({ comment_id: args.comment_id, author_id: args.author_id }),
+    // 讨论区附件与模组评论共用同一套后端链路，只是数据域不同
+    setLog: (args) => setCommentLog({ comment_id: args.comment_id, author_id: args.author_id, log: args.log, scope: 'discussion' }),
+    deleteLog: (args) => deleteCommentLog({ comment_id: args.comment_id, author_id: args.author_id, scope: 'discussion' }),
   }), [])
 
   const canEdit = !!user && Number(detail.author_id) === Number(user.user_id)
@@ -264,6 +267,7 @@ export function DiscussionDetailPage({ discussion, onBack, scrollToCommentId, on
           folderPrefix="sfmmm/discourse"
           ownerId={detail.author_id}
           scrollToCommentId={scrollToCommentId}
+          enableLogAttach
         />
       </div>
 

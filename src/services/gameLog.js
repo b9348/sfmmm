@@ -1,7 +1,6 @@
 /**
- * 发评论（直接回复楼主）附带的 BepInEx 日志：固定路径由 Rust 侧拼出，前端只负责探测与展示。
- * 上传复用图床的 R2 预签名直传（`upload_game_log` → `api::upload_file`），
- * 服务端登记后由 7 天清理任务删除。
+ * 评论附件：BepInEx 日志仍由固定路径探测（快速定位），也支持用户自由选择任意文件。
+ * 两者都走图床的 R2 预签名直传，服务端统一按 `sfm/logs` 的 2 MiB / 7 天策略登记与清理。
  */
 
 import { invoke } from '@tauri-apps/api/core'
