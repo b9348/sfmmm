@@ -677,6 +677,7 @@
     "logDelete": "Delete attachment",
     "logDeleteFailed": "Failed to delete attachment: ",
     "logReplace": "Replace attachment",
+    "logCancelUpload": "Cancel upload",
     "logPolicyHint": "One file only, up to 2 MB. Anyone can download it for 7 days; it is deleted after that.",
     "noticeTitle": "Notice",
     "noticeClose": "Got it",

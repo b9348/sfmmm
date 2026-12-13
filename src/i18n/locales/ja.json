@@ -677,6 +677,7 @@
     "logDelete": "添付ファイルを削除",
     "logDeleteFailed": "添付ファイルの削除に失敗：",
     "logReplace": "添付ファイルを変更",
+    "logCancelUpload": "アップロードを取消",
     "logPolicyHint": "1 ファイルのみ、最大 2 MB。アップロード後 7 日間は誰でもダウンロードでき、期限後に自動削除されます。",
     "noticeTitle": "お知らせ",
     "noticeClose": "了解",

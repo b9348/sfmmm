@@ -7,7 +7,7 @@ import {
 } from '@fluentui/react-components'
 import {
   Send24Regular, Delete24Regular, Edit24Regular, ArrowReply24Regular,
-  ArrowDownload24Regular, Attach24Regular,
+  ArrowDownload24Regular, Attach24Regular, Dismiss24Regular,
 } from '@fluentui/react-icons'
 import { open } from '@tauri-apps/plugin-dialog'
 import { readFile, stat } from '@tauri-apps/plugin-fs'
@@ -388,7 +388,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
   const targetIdRef = useRef(targetId)
   const loggedInRef = useRef(isLoggedIn)
 
-  // 发评论（直接回复楼主）时可勾选附带 BepInEx 日志；回复任何评论都不支持
+  // 发评论（直接回复楼主）时可附带 1 个附件：勾选走默认 BepInEx 日志，或直接选择任意文件；回复任何评论都不支持
   const [newLogEnabled, setNewLogEnabled] = useState(false)
   const [newLogCheck, setNewLogCheck] = useState(null)
   const [logUploading, setLogUploading] = useState(false)
@@ -786,6 +786,17 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
     setEditLogEnabled(checked)
     inspectLogFor(checked, setEditLogCheck, editLogInspectSeqRef)
   }
+
+  // 取消待上传文件：撤掉选择结果，回到「未选择」状态（勾选与选择文件重新出现）
+  const clearAttachmentFor = (setEnabled, setCheck, seqRef) => {
+    seqRef.current += 1
+    setLogUploadError(null)
+    setEnabled(false)
+    setCheck(null)
+  }
+
+  // 已选文件时，选择入口整体收起，只留「取消上传」，避免重复选择和状态歧义
+  const isPickedFile = (check) => check?.kind === 'file'
 
   const newLogBlocked = enableLogAttach && newLogEnabled && !!logProblem(newLogCheck)
   const editLogBlocked = enableLogAttach && editLogEnabled && !!logProblem(editLogCheck)
@@ -1658,24 +1669,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
           />
           {enableLogAttach && (
             <div className={styles.logBox}>
-              <div className={styles.logRow}>
-                <Checkbox
-                  checked={newLogEnabled}
-                  onChange={(_, d) => handleToggleNewLog(d.checked)}
-                  label={t('workshop.logAttach')}
-                  disabled={submitting || logUploading}
-                />
-                <Button
-                  size="small"
-                  appearance="subtle"
-                  icon={<Attach24Regular />}
-                  disabled={submitting || logUploading}
-                  onClick={() => pickAttachmentFor(setNewLogEnabled, setNewLogCheck, newLogInspectSeqRef)}
-                >
-                  {t('workshop.logPickFile')}
-                </Button>
-              </div>
-              {newLogEnabled && (
+              {isPickedFile(newLogCheck) ? (
                 <div className={styles.logRow}>
                   <Text
                     size={100}
@@ -1683,7 +1677,46 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
                   >
                     {logCheckMessage(newLogCheck)}
                   </Text>
+                  <Button
+                    size="small"
+                    appearance="subtle"
+                    icon={<Dismiss24Regular />}
+                    disabled={submitting || logUploading}
+                    onClick={() => clearAttachmentFor(setNewLogEnabled, setNewLogCheck, newLogInspectSeqRef)}
+                  >
+                    {t('workshop.logCancelUpload')}
+                  </Button>
                 </div>
+              ) : (
+                <>
+                  <div className={styles.logRow}>
+                    <Checkbox
+                      checked={newLogEnabled}
+                      onChange={(_, d) => handleToggleNewLog(d.checked)}
+                      label={t('workshop.logAttach')}
+                      disabled={submitting || logUploading}
+                    />
+                    <Button
+                      size="small"
+                      appearance="subtle"
+                      icon={<Attach24Regular />}
+                      disabled={submitting || logUploading}
+                      onClick={() => pickAttachmentFor(setNewLogEnabled, setNewLogCheck, newLogInspectSeqRef)}
+                    >
+                      {t('workshop.logPickFile')}
+                    </Button>
+                  </div>
+                  {newLogEnabled && (
+                    <div className={styles.logRow}>
+                      <Text
+                        size={100}
+                        className={logProblem(newLogCheck) ? styles.logWarn : styles.logInfoText}
+                      >
+                        {logCheckMessage(newLogCheck)}
+                      </Text>
+                    </div>
+                  )}
+                </>
               )}
               <Text size={100} className={styles.logInfoText}>
                 {t('workshop.logPolicyHint')}
@@ -1794,24 +1827,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
                             onDelete={() => handleDeleteCommentLog(c.id)}
                           />
                         )}
-                        <div className={styles.logRow}>
-                          <Checkbox
-                            checked={editLogEnabled}
-                            onChange={(_, d) => handleToggleEditLog(d.checked)}
-                            label={c.log ? t('workshop.logReplace') : t('workshop.logAttach')}
-                            disabled={logUploading || logDeleting}
-                          />
-                          <Button
-                            size="small"
-                            appearance="subtle"
-                            icon={<Attach24Regular />}
-                            disabled={logUploading || logDeleting}
-                            onClick={() => pickAttachmentFor(setEditLogEnabled, setEditLogCheck, editLogInspectSeqRef)}
-                          >
-                            {t('workshop.logPickFile')}
-                          </Button>
-                        </div>
-                        {editLogEnabled && (
+                        {isPickedFile(editLogCheck) ? (
                           <div className={styles.logRow}>
                             <Text
                               size={100}
@@ -1819,7 +1835,46 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
                             >
                               {logCheckMessage(editLogCheck)}
                             </Text>
+                            <Button
+                              size="small"
+                              appearance="subtle"
+                              icon={<Dismiss24Regular />}
+                              disabled={logUploading || logDeleting}
+                              onClick={() => clearAttachmentFor(setEditLogEnabled, setEditLogCheck, editLogInspectSeqRef)}
+                            >
+                              {t('workshop.logCancelUpload')}
+                            </Button>
                           </div>
+                        ) : (
+                          <>
+                            <div className={styles.logRow}>
+                              <Checkbox
+                                checked={editLogEnabled}
+                                onChange={(_, d) => handleToggleEditLog(d.checked)}
+                                label={c.log ? t('workshop.logReplace') : t('workshop.logAttach')}
+                                disabled={logUploading || logDeleting}
+                              />
+                              <Button
+                                size="small"
+                                appearance="subtle"
+                                icon={<Attach24Regular />}
+                                disabled={logUploading || logDeleting}
+                                onClick={() => pickAttachmentFor(setEditLogEnabled, setEditLogCheck, editLogInspectSeqRef)}
+                              >
+                                {t('workshop.logPickFile')}
+                              </Button>
+                            </div>
+                            {editLogEnabled && (
+                              <div className={styles.logRow}>
+                                <Text
+                                  size={100}
+                                  className={logProblem(editLogCheck) ? styles.logWarn : styles.logInfoText}
+                                >
+                                  {logCheckMessage(editLogCheck)}
+                                </Text>
+                              </div>
+                            )}
+                          </>
                         )}
                         <Text size={100} className={styles.logInfoText}>
                           {t('workshop.logPolicyHint')}

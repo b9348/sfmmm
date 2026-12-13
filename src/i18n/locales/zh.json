@@ -677,6 +677,7 @@
     "logDelete": "删除附件",
     "logDeleteFailed": "附件删除失败：",
     "logReplace": "更换附件",
+    "logCancelUpload": "取消上传",
     "logPolicyHint": "仅支持 1 个文件，最大 2 MB；上传后 7 天内任何人可下载，到期自动删除",
     "noticeTitle": "提示",
     "noticeClose": "知道了",
