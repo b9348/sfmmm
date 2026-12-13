@@ -10,6 +10,8 @@ mod fs_util;
 mod migrations;
 mod notify_ws;
 mod webview_check;
+#[cfg(windows)]
+mod win_toast;
 #[cfg(desktop)]
 mod window;
 mod xport;
@@ -301,6 +303,11 @@ pub fn run() {
             db::db_call_cached,
             // 通知长连接：网络恢复时提前结束退避
             notify_ws::notify_ws_wake,
+            // Windows 通知中心：开关/文案同步 + 开发期测试按钮
+            #[cfg(windows)]
+            win_toast::win_toast_configure,
+            #[cfg(windows)]
+            win_toast::win_toast_test,
         ])
         // 必须注册在 sql 插件之前：sql 插件在 setup 阶段执行 preload 迁移，
         // 历史草稿迁移记录会让校验和校验失败并直接中断整个 App 构建（无窗口）
@@ -328,6 +335,11 @@ pub fn run() {
                 Ok(dir) => api::init(dir),
                 Err(e) => log::warn!("[api] 取配置目录失败，登录令牌无法持久化: {e}"),
             }
+
+            // Windows 通知中心：先登记 AUMID 并拉起 toast 工作线程，再建通知长连接，
+            // 否则启动阶段到达的第一批事件会被丢掉。
+            #[cfg(windows)]
+            win_toast::init(app.handle());
 
             // 通知长连接：令牌在 Rust 侧，进程启动有令牌就自动连（无令牌时等待登录）
             notify_ws::init(app.handle().clone());

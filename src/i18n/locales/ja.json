@@ -1151,6 +1151,30 @@
     "wsStateUnsupported": "現在のサーバーは通知ストリームに対応していません",
     "wsStateDisabled": "通知ストリームは無効です"
   },
+  "notifyToast": {
+    "enable": "新着通知を Windows 通知センターに表示する",
+    "test": "テスト通知を送信",
+    "saveFailed": "デスクトップ通知の設定を保存できませんでした",
+    "testFailed": "テスト通知の送信に失敗しました",
+    "commentTitle": "新しいコメント",
+    "commentBody": "フォロー中の MOD に新しいコメントがあります",
+    "discussionCommentTitle": "新しいディスカッションのコメント",
+    "discussionCommentBody": "フォロー中のディスカッションに新しいコメントがあります",
+    "replyTitle": "新しい返信",
+    "replyBody": "MOD のコメントで返信がありました",
+    "discussionReplyTitle": "新しいディスカッションの返信",
+    "discussionReplyBody": "ディスカッションで返信がありました",
+    "appSubmittedTitle": "新しい編集リクエスト",
+    "appSubmittedBody": "あなたの MOD に編集リクエストが届きました",
+    "appHandledTitle": "編集リクエストの結果",
+    "appHandledBody": "送信した編集リクエストが処理されました",
+    "messageTitle": "新しいメッセージ",
+    "messageBody": "新しいサイト内メッセージが届きました",
+    "genericTitle": "新しい通知",
+    "genericBody": "新しいメッセージがあります。アプリを開いて確認してください",
+    "testTitle": "テスト通知",
+    "testBody": "この通知が見えればデスクトップ通知は有効です"
+  },
   "dropRestore": {
     "successTitle": "ポリグロットを復元しました",
     "failedTitle": "復元に失敗しました"

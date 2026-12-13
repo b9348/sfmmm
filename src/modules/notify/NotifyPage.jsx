@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { makeStyles } from '@fluentui/react-components'
+import { makeStyles, Button, Switch } from '@fluentui/react-components'
 import {
   Comment24Regular,
   Heart24Regular,
@@ -17,6 +17,9 @@ import MessageInbox from './MessageInbox'
 import { useTabPrefetch } from '../../hooks/useTabPrefetch'
 import { NarrowMenuButton } from '../../components/common/NarrowMenuButton'
 import { GlassTabBar } from '../../components/common/GlassTabBar'
+import { useNotification } from '../../contexts/NotificationContext'
+import { runTask } from '../../services/appError'
+import { sendTestWinToast } from '../../services/winToast'
 
 const useStyles = makeStyles({
   root: {
@@ -60,6 +63,15 @@ const useStyles = makeStyles({
     scrollbarGutter: 'stable',
     position: 'relative',
   },
+  // 页签下方的一条开关；只有 Windows 渲染，别处不占位
+  toastRow: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '8px',
+    flexShrink: 0,
+    padding: '0 2px 8px',
+  },
 })
 
 // 顺序与页签条/侧边栏一致（F95 已点赞在点赞之后、评分之前）
@@ -75,6 +87,10 @@ export function NotifyPage({ onNavigate }) {
   const { t } = useTranslation()
   const { isWindows } = usePlatform()
   const styles = useStyles()
+  // 桌面通知开关的真源在 NotificationContext（Rust 侧只拿它的快照）
+  const { winToastEnabled, toggleWinToast } = useNotification()
+  const [toastBusy, setToastBusy] = useState(false)
+  const [testBusy, setTestBusy] = useState(false)
 
   // 从 URL hash 恢复 tab（Ctrl+R 刷新后保持）
   const getInitialTab = () => {
@@ -147,6 +163,39 @@ export function NotifyPage({ onNavigate }) {
             />
           </div>
         </div>
+
+        {/* 桌面通知：只有 WS 实时帧会弹，页面加载/切页自己拉的列表不会补弹 */}
+        {isWindows && (
+          <div className={styles.toastRow}>
+            <Switch
+              checked={winToastEnabled}
+              disabled={toastBusy}
+              label={t('notifyToast.enable')}
+              onChange={(_, data) => {
+                setToastBusy(true)
+                runTask(() => toggleWinToast(data.checked), {
+                  errorTitle: t('notifyToast.saveFailed'),
+                }).finally(() => setToastBusy(false))
+              }}
+            />
+            {/* 只在 pnpm tauri dev 下露出：正式包里没有这个按钮，用户不需要靠它排障 */}
+            {import.meta.env.DEV && (
+              <Button
+                appearance="secondary"
+                size="small"
+                disabled={testBusy}
+                onClick={() => {
+                  setTestBusy(true)
+                  runTask(() => sendTestWinToast(), {
+                    errorTitle: t('notifyToast.testFailed'),
+                  }).finally(() => setTestBusy(false))
+                }}
+              >
+                {t('notifyToast.test')}
+              </Button>
+            )}
+          </div>
+        )}
 
         {TABS.map((tab) => {
           // 未挂载（含未预加载）的 tab 不渲染；已挂载的保持挂载，仅切换显隐

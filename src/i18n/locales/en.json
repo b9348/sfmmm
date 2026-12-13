@@ -1151,6 +1151,30 @@
     "wsStateUnsupported": "This server does not support notification streaming",
     "wsStateDisabled": "Notification streaming is disabled"
   },
+  "notifyToast": {
+    "enable": "Push new notifications to the Windows notification center",
+    "test": "Send test notification",
+    "saveFailed": "Could not save the desktop notification setting",
+    "testFailed": "Could not send the test notification",
+    "commentTitle": "New comment",
+    "commentBody": "A mod you follow has a new comment",
+    "discussionCommentTitle": "New discussion comment",
+    "discussionCommentBody": "A discussion you follow has a new comment",
+    "replyTitle": "New reply",
+    "replyBody": "Someone replied to you in a mod comment",
+    "discussionReplyTitle": "New discussion reply",
+    "discussionReplyBody": "Someone replied to you in a discussion",
+    "appSubmittedTitle": "New edit request",
+    "appSubmittedBody": "Someone submitted an edit request for your mod",
+    "appHandledTitle": "Edit request handled",
+    "appHandledBody": "Your edit request has been processed",
+    "messageTitle": "New message",
+    "messageBody": "You have a new site message",
+    "genericTitle": "New notification",
+    "genericBody": "You have a new message. Open the app to view it.",
+    "testTitle": "Test notification",
+    "testBody": "If you can see this, desktop notifications are working"
+  },
   "dropRestore": {
     "successTitle": "Polyglot restored",
     "failedTitle": "Restore failed"

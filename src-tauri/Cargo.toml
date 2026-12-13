@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.2.53"
+version = "1.2.54"
 description = "A Tauri App"
 authors = ["you"]
 license = ""
@@ -86,6 +86,9 @@ tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 # 走 winreg 而不是 `reg.exe`：reg.exe 的输出受控制台代码页影响，中文/日文路径会乱码。
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
+# WS 新通知 → Windows 通知中心（WinRT toast）。只在 Windows 构建引入：APK 分支不编译，
+# 也不需要 JS 侧多一个包或 capability。与 tauri 依赖共用同一份 windows 0.62。
+tauri-winrt-notification = "0.8"
 
 # 单实例守卫只在桌面构建注册（见 lib.rs 的 #[cfg(desktop)]）：APK 侧不存在多开语义
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

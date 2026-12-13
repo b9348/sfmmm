@@ -347,7 +347,12 @@ async fn run_once() -> Result<ConnEnd, String> {
                                         return Ok(ConnEnd::Closed { connected });
                                     }
                                 }
-                                Some("notify") => emit_notify(&value),
+                                Some("notify") => {
+                                    // 只有实时帧会弹桌面通知：前端自己的列表拉取不经过这里。
+                                    #[cfg(windows)]
+                                    crate::win_toast::maybe_show(&value);
+                                    emit_notify(&value)
+                                }
                                 _ => {}
                             }
                         }

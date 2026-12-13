@@ -6,6 +6,13 @@ import { getUnreadCount } from '../services/workshopApi'
 import { useAuth } from './useAuth'
 import { setWsState as pushWsState } from '../services/netStatus'
 import { bestEffort } from '../services/appError'
+import { detectPlatform } from '../hooks/usePlatform'
+import i18n from '../i18n'
+import {
+  applyWinToastSettings,
+  persistWinToastEnabled,
+  readWinToastEnabled,
+} from '../services/winToast'
 
 const NotificationContext = createContext(null)
 
@@ -17,6 +24,9 @@ export function NotificationProvider({ children }) {
   const [notifySeq, setNotifySeq] = useState(0)
   // 通知长连接状态；同时写入 netStatus 信号灯，不单独做诊断入口
   const [wsState, setWsState] = useState(null)
+  // Windows 通知中心开关（默认关）；Rust 侧只有进程内快照，这里是唯一真源
+  const [winToastEnabled, setWinToastEnabled] = useState(false)
+  const winToastEnabledRef = useRef(false)
 
   const refreshUnread = useCallback(async (userId) => {
     if (!userId) {
@@ -105,8 +115,58 @@ export function NotificationProvider({ children }) {
     }
   }, [])
 
+  // 桌面通知：挂载时把落库的开关与当前语言文案同步给 Rust；切语言时只重送文案。
+  // 开关本身不跟随语言，切语言不会把开关状态改掉。
+  const isWindows = detectPlatform().isWindows
+  useEffect(() => {
+    if (!isWindows) return undefined
+    let disposed = false
+
+    const apply = (enabled) => {
+      winToastEnabledRef.current = enabled
+      if (!disposed) setWinToastEnabled(enabled)
+    }
+
+    // 读库与推 Rust 合成一步：只有推成功才把开关显示成「开」，
+    // 否则会出现「界面开着、实际不弹」的静默错位。
+    bestEffort(async () => {
+      const enabled = await readWinToastEnabled()
+      await applyWinToastSettings(enabled)
+      return enabled
+    }, '读取桌面通知开关').then((enabled) => {
+      if (disposed || typeof enabled !== 'boolean') return
+      apply(enabled)
+    })
+
+    const onLanguageChanged = () => {
+      bestEffort(() => applyWinToastSettings(winToastEnabledRef.current), '同步桌面通知文案')
+    }
+    i18n.on('languageChanged', onLanguageChanged)
+    return () => {
+      disposed = true
+      i18n.off('languageChanged', onLanguageChanged)
+    }
+  }, [isWindows])
+
+  // 先改 Rust（真正决定弹不弹），再落库；落库失败就把 Rust 拨回去，
+  // 避免出现「界面开着、实际不弹」的静默错位。
+  const toggleWinToast = useCallback(async (next) => {
+    const want = Boolean(next)
+    await applyWinToastSettings(want)
+    try {
+      await persistWinToastEnabled(want)
+    } catch (e) {
+      await applyWinToastSettings(!want).catch(() => {})
+      throw e
+    }
+    winToastEnabledRef.current = want
+    setWinToastEnabled(want)
+  }, [])
+
   return (
-    <NotificationContext.Provider value={{ unread, refreshUnread, notifySeq, wsState }}>
+    <NotificationContext.Provider
+      value={{ unread, refreshUnread, notifySeq, wsState, winToastEnabled, toggleWinToast }}
+    >
       {children}
     </NotificationContext.Provider>
   )

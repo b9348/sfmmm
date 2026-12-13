@@ -1151,6 +1151,30 @@
     "wsStateUnsupported": "当前服务端不支持通知推送",
     "wsStateDisabled": "通知推送已禁用"
   },
+  "notifyToast": {
+    "enable": "新通知推送到 Windows 通知中心",
+    "test": "发送测试通知",
+    "saveFailed": "保存桌面通知开关失败",
+    "testFailed": "发送测试通知失败",
+    "commentTitle": "新的评论",
+    "commentBody": "你关注的模组有新评论",
+    "discussionCommentTitle": "新的讨论评论",
+    "discussionCommentBody": "你关注的讨论有新评论",
+    "replyTitle": "新的回复",
+    "replyBody": "有人在模组评论里回复了你",
+    "discussionReplyTitle": "新的讨论回复",
+    "discussionReplyBody": "有人在讨论里回复了你",
+    "appSubmittedTitle": "新的编辑申请",
+    "appSubmittedBody": "有人提交了你的模组编辑申请",
+    "appHandledTitle": "编辑申请有结果了",
+    "appHandledBody": "你提交的编辑申请已被处理",
+    "messageTitle": "新的站内信",
+    "messageBody": "你收到一条新的站内信",
+    "genericTitle": "新通知",
+    "genericBody": "你有一条新消息，打开应用查看",
+    "testTitle": "测试通知",
+    "testBody": "看到这条说明桌面通知已生效"
+  },
   "dropRestore": {
     "successTitle": "图种已还原",
     "failedTitle": "还原失败"
