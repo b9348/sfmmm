@@ -747,6 +747,7 @@
     "setVersionPlaceholder": "例如 1.2.3",
     "subscriptionSectionTitle": "订阅版本",
     "subscriptionSectionHint": "该模组未提供工坊安装文件，订阅后作者更新版本时可收到可更新提示；自行更新后请点击「设置版本号」同步当前版本。",
+    "videoPlayerTitle": "B站视频",
     "uninstall": "退订",
     "confirmUninstall": "确认退订",
     "uninstallHint": "退订将删除本地安装的模组文件，此操作不可撤销。",

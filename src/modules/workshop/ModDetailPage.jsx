@@ -21,7 +21,7 @@ import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { writeTextFile } from '@tauri-apps/plugin-fs'
 import { downloadDir, join } from '@tauri-apps/api/path'
 import { useDownloadCenter } from '../../contexts/useDownloadCenter'
-import { RichTextContent, MarkdownContent } from '../../components/common/RichTextEditor'
+import { MarkdownContent } from '../../components/common/RichTextEditor'
 import { CollapseRegion } from '../../components/common/CollapseRegion'
 import { Lightbox } from '../../components/common/Lightbox'
 import { useImageLightbox } from '../../components/common/useImageLightbox'
@@ -48,6 +48,7 @@ import { usePlatform } from '../../hooks/usePlatform'
 import { useScrollCollapse } from '../../hooks/useScrollCollapse'
 import { useModDetailCollapse } from '../../hooks/useModDetailCollapse'
 import { ModFileRow } from './modDetail/ModFileRow'
+import { InstructionContent } from './modDetail/InstructionContent'
 import { ModSubscriptionRow } from './modDetail/ModSubscriptionRow'
 import { SetSubscribedVersionDialog } from '../subscribe/SetSubscribedVersionDialog'
 import { useUpdateCenter } from '../../contexts/UpdateCenterContext'
@@ -1320,14 +1321,19 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
                         </Badge>
                         {entry.name && <Text size={300} weight="semibold">{entry.name}</Text>}
                       </div>
-                      {entry.format === 'richtext'
-                        ? <RichTextContent html={entry.instructions} onImageClick={lightbox.open} variant="article" />
-                        : <MarkdownContent markdown={entry.instructions} onImageClick={lightbox.open} variant="article" />}
+                      <InstructionContent
+                        format={entry.format}
+                        instructions={entry.instructions}
+                        onImageClick={lightbox.open}
+                      />
                     </div>
                   ) : (
-                    entry.format === 'richtext'
-                      ? <RichTextContent key="default" html={entry.instructions} onImageClick={lightbox.open} variant="article" />
-                      : <MarkdownContent key="default" markdown={entry.instructions} onImageClick={lightbox.open} variant="article" />
+                    <InstructionContent
+                      key="default"
+                      format={entry.format}
+                      instructions={entry.instructions}
+                      onImageClick={lightbox.open}
+                    />
                   )
                 ))}
               </div>

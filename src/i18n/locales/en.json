@@ -747,6 +747,7 @@
     "setVersionPlaceholder": "e.g. 1.2.3",
     "subscriptionSectionTitle": "Subscription Versions",
     "subscriptionSectionHint": "This mod provides no Workshop files. Subscribe to be notified when the author publishes a new version; after updating manually, click \"Set version\" to sync your current version.",
+    "videoPlayerTitle": "Bilibili video",
     "uninstall": "Uninstall",
     "confirmUninstall": "Confirm Uninstall",
     "uninstallHint": "Uninstalling will remove the locally installed mod files. This action cannot be undone.",

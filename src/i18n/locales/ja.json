@@ -747,6 +747,7 @@
     "setVersionPlaceholder": "例: 1.2.3",
     "subscriptionSectionTitle": "購読バージョン",
     "subscriptionSectionHint": "このModにはワークショップのファイルがありません。購読すると作者の更新時に通知されます。手動更新後は「バージョン設定」で現在のバージョンを同期してください。",
+    "videoPlayerTitle": "ビリビリ動画",
     "uninstall": "アンインストール",
     "confirmUninstall": "アンインストール確認",
     "uninstallHint": "アンインストールするとローカルにインストールされたModファイルが削除されます。この操作は取り消せません。",
