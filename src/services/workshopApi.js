@@ -111,7 +111,7 @@ export function getDeviceId() {
 // ── Mod 浏览 ──
 
 // Mod 列表：sort_by = created_at（最近更新）| likes；rating / published_at 仅旧客户端兼容
-export async function listMods({ lang = 'zh', search, page = 1, limit = 20, sort_by, sort_order, device_id, category } = {}, opts = {}) {
+export async function listMods({ lang = 'zh', search, page = 1, limit = 20, sort_by, sort_order, device_id, category, only_sfm } = {}, opts = {}) {
   const map = (r) => ({
     success: true,
     mods: r.mods || [],
@@ -131,6 +131,7 @@ export async function listMods({ lang = 'zh', search, page = 1, limit = 20, sort
     sort_order: sort_order || null,
     device_id: device_id || null,
     category: category || null,
+    only_sfm: !!only_sfm,
   }, map, opts)
 }
 
@@ -211,22 +212,24 @@ function normalizeTranslations(translations) {
   }))
 }
 
-export async function createMod({ author_id, mod_key, translations, category, is_original }) {
+export async function createMod({ author_id, mod_key, translations, category, is_original, is_sfm }) {
   const { data } = await dbCall('db_create_mod', {
     author_id, mod_key,
     translations: normalizeTranslations(translations),
     category,
     is_original: !!is_original,
+    is_sfm: is_sfm === undefined ? undefined : !!is_sfm,
   })
   return { success: true, data }
 }
 
-export async function updateMod({ author_id, mod_id, category, translations, is_original, mod_key = null, force = false }) {
+export async function updateMod({ author_id, mod_id, category, translations, is_original, is_sfm, mod_key = null, force = false }) {
   const { data } = await dbCall('db_update_mod', {
     author_id, mod_id: Number(mod_id),
     translations: normalizeTranslations(translations),
     category,
     is_original: typeof is_original === 'boolean' ? is_original : null,
+    is_sfm: typeof is_sfm === 'boolean' ? is_sfm : null,
     mod_key: mod_key || null,
     force: !!force,
   })

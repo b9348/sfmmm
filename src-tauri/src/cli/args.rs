@@ -121,6 +121,9 @@ pub struct ModCreateArgs {
     pub category: String,
     #[arg(long)]
     pub original: bool,
+    /// 标记为 SFM 内容（true/false，默认 true）
+    #[arg(long, value_name = "TRUE|FALSE")]
+    pub sfm: Option<bool>,
     /// 确认写入（创建模组）
     #[arg(long)]
     pub yes: bool,
@@ -152,6 +155,9 @@ pub struct ModUpdateArgs {
     pub category: Option<String>,
     #[arg(long)]
     pub original: Option<bool>,
+    /// 标记为 SFM 内容（true/false）；更新时不传则保留原值
+    #[arg(long, value_name = "TRUE|FALSE")]
+    pub sfm: Option<bool>,
     /// 确认写入（更新模组）
     #[arg(long)]
     pub yes: bool,
@@ -180,6 +186,9 @@ pub struct ModPublishArgs {
     /// 标记原创（true/false）；更新时不传则保留原值
     #[arg(long, value_name = "TRUE|FALSE")]
     pub original: Option<bool>,
+    /// 标记为 SFM 内容（true/false，新建默认 true）；更新时不传则保留原值
+    #[arg(long, value_name = "TRUE|FALSE")]
+    pub sfm: Option<bool>,
     /// 游戏目录（未指定时从 GUI config.db 读取）
     #[arg(long)]
     pub game_path: Option<String>,

@@ -235,6 +235,7 @@ rpc_command!(db_list_mods {
     sort_order: Option<String>,
     device_id: Option<String>,
     category: Option<String>,
+    only_sfm: Option<bool>,
 });
 rpc_command!(db_list_my_mods {
     author_id: u64,
@@ -273,6 +274,7 @@ rpc_command!(db_create_mod {
     translations: Vec<serde_json::Value>,
     category: Option<String>,
     is_original: Option<bool>,
+    is_sfm: Option<bool>,
 });
 rpc_command!(db_update_mod {
     mod_id: u64,
@@ -280,6 +282,7 @@ rpc_command!(db_update_mod {
     category: Option<String>,
     translations: Vec<serde_json::Value>,
     is_original: Option<bool>,
+    is_sfm: Option<bool>,
     mod_key: Option<String>,
     force: Option<bool>,
 });

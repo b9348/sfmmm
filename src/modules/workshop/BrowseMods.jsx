@@ -3,6 +3,7 @@ import {
   Text,
   Spinner,
   Button,
+  Checkbox,
   tokens,
   makeStyles,
   Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, DialogTrigger,
@@ -95,6 +96,8 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   // 时间正/倒序：desc（新→旧，默认）| asc（旧→新），持久化到 sqlite config 表
   const [sortOrder, setSortOrder] = useState('desc')
   const [categoryFilter, setCategoryFilter] = useState('')
+  // 仅看 SFM 内容：服务端过滤（与搜索/分类/排序/分页同一口径），不只看当前页
+  const [onlySfm, setOnlySfm] = useState(false)
   const [mods, setMods] = useState([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(() => {
@@ -398,7 +401,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   } = useHoverPrefetch(prefetchDetail)
 
   // 分页预请求：当前页就绪后自动预请求下一页，翻页命中缓存免等待
-  const { fetchPage, fetchFresh, prefetch, peek, clearCache } = usePagePrefetch(async (p, keyword, cat, sort, order, opts = {}) => {
+  const { fetchPage, fetchFresh, prefetch, peek, clearCache } = usePagePrefetch(async (p, keyword, cat, sort, order, sfmOnly, opts = {}) => {
     const data = await listMods({
       lang: 'zh',
       search: keyword,
@@ -408,18 +411,21 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
       sort_order: order,
       device_id: deviceIdRef.current,
       category: cat,
+      only_sfm: !!sfmOnly,
     }, opts)
     return { mods: data.mods || [], total: data.total || 0, page: data.page || 1, fromCache: data.fromCache, cachedAt: data.cachedAt, revalidate: data.revalidate }
   })
 
   const fetchMods = useCallback(async (p, keyword = search, cat = categoryFilter, sort = sortBy, order = sortOrder, opts = {}) => {
     const { force = false } = opts
+    // 未显式传 onlySfm 时沿用当前勾选状态；切换勾选时显式传入避免闭包读旧值
+    const sfm = opts.onlySfm !== undefined ? !!opts.onlySfm : onlySfm
     // 纪元在缓存命中路径也要递增：否则早先一次请求挂起的 revalidate（旧筛选条件的数据）
     // 会在缓存命中渲染后返回并通过纪元校验，把新筛选条件的列表覆盖回旧结果
     const epoch = ++listEpochRef.current
     // 命中预请求缓存：免 loading 直接渲染，并继续预请求下一页维持预取链
     if (!force) {
-      const cached = peek(p, keyword, cat, sort, order)
+      const cached = peek(p, keyword, cat, sort, order, sfm)
       if (cached) {
         setMods(cached.mods)
         setTotal(cached.total)
@@ -427,7 +433,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
         setError('')
         // 内存预取页也可能是离线降级产物，保留其缓存标注
         setListOfflineAt(cached.fromCache ? cached.cachedAt : null)
-        prefetch(p + 1, keyword, cat, sort, order)
+        prefetch(p + 1, keyword, cat, sort, order, sfm)
         return
       }
     }
@@ -435,7 +441,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     setError('')
     // 失败留给 AsyncView 的错误视图（需要保留 Error 对象的 dbErrorCode），所以 silent + onError
     const data = await runTask(
-      () => (force ? fetchFresh(p, keyword, cat, sort, order) : fetchPage(p, keyword, cat, sort, order)),
+      () => (force ? fetchFresh(p, keyword, cat, sort, order, sfm) : fetchPage(p, keyword, cat, sort, order, sfm)),
       {
         silent: true,
         onError: (e) => {
@@ -463,7 +469,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
       }
     }
     setLoading(false)
-  }, [search, sortBy, sortOrder, categoryFilter, peek, fetchPage, fetchFresh, prefetch])
+  }, [search, sortBy, sortOrder, categoryFilter, onlySfm, peek, fetchPage, fetchFresh, prefetch])
 
   useEffect(() => {
     sessionStorage.setItem('workshop_browse_page', String(page))
@@ -529,7 +535,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
       fetchMods(page, search, categoryFilter, sortBy, sortOrder, { force: true })
     }
     wasShown.current = true
-  }, [active, page, search, categoryFilter, sortBy, sortOrder, fetchMods])
+  }, [active, page, search, categoryFilter, sortBy, sortOrder, onlySfm, fetchMods])
 
   // 详情页以覆盖层形式渲染在列表上方，列表保持挂载：
   // 返回时不会重载数据，滚动位置与图片缓存都得以保留。
@@ -799,6 +805,18 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
             onChange={(v) => { setCategoryFilter(v); setPage(1); fetchMods(1, search, v, sortBy, sortOrder) }}
           />
         </div>
+        <Checkbox
+          size="small"
+          checked={onlySfm}
+          disabled={loading}
+          onChange={(_, d) => {
+            const v = !!d.checked
+            setOnlySfm(v)
+            setPage(1)
+            fetchMods(1, search, categoryFilter, sortBy, sortOrder, { onlySfm: v })
+          }}
+          label={t('workshop.onlySfmLabel')}
+        />
       </ListToolbar>
 
       {gate.status === 'blocked' && (
@@ -811,7 +829,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
         {mods.length === 0 ? (
           <EmptyState
             title={t('workshop.noMods')}
-            description={search ? t('workshop.noMatchHint') : t('workshop.noUploads')}
+            description={search ? t('workshop.noMatchHint') : onlySfm ? t('workshop.noSfmMatchHint') : t('workshop.noUploads')}
           />
         ) : (
           <>

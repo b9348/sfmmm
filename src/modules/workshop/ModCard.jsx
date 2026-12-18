@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import {
-  Card, Text,
+  Badge, Card, Text,
   makeStyles, mergeClasses, tokens,
 } from '@fluentui/react-components'
 import {
@@ -244,6 +244,11 @@ export function ModCard({ mod, onClick, onMouseEnter, onMouseLeave, onMouseDown,
         )}
       </div>
       <div className={styles.footer}>
+        {mod.is_sfm === false && (
+          <Badge size="small" appearance="tint" color="warning" style={{ flexShrink: 0 }}>
+            {t('workshop.nonSfmBadge')}
+          </Badge>
+        )}
         {mod.rating_count > 0 && (
           <RatingStarsDisplay value={mod.rating_avg} count={mod.rating_count} size="small" compact showCount={false} />
         )}

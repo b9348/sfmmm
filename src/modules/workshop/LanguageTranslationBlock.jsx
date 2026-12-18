@@ -7,6 +7,7 @@ import {
   Delete24Regular, ArrowUpload24Regular, Document24Regular,
 } from '@fluentui/react-icons'
 import { RichTextEditor, MarkdownEditor, PlainTextarea } from '../../components/common/RichTextEditor'
+import { RequiredMark } from '../../components'
 import { LANGUAGES } from '../../i18n/languages'
 import { usePersistedHeight } from '../../hooks/usePersistedHeight'
 import { normalizeManifestFiles } from './modDetail/modFileUtils'
@@ -113,7 +114,7 @@ export function LanguageTranslationBlock({
 
       {/* 名称 */}
       <div className={styles.formRow}>
-        <Text className={styles.formLabel}>{t('workshop.name')}</Text>
+        <Text className={styles.formLabel}>{t('workshop.name')}<RequiredMark /></Text>
         <Input
           size="small"
           placeholder={t('workshop.modName')}
@@ -125,7 +126,7 @@ export function LanguageTranslationBlock({
 
       {/* 版本 */}
       <div className={styles.formRow}>
-        <Text className={styles.formLabel}>{t('workshop.version')}</Text>
+        <Text className={styles.formLabel}>{t('workshop.version')}<RequiredMark /></Text>
         <Input
           size="small"
           placeholder="1.0.0"
@@ -138,7 +139,7 @@ export function LanguageTranslationBlock({
 
       {/* 描述 */}
       <div className={styles.formRow}>
-        <Text className={styles.formLabel}>{t('workshop.desc')}</Text>
+        <Text className={styles.formLabel}>{t('workshop.desc')}<RequiredMark /></Text>
         <PlainTextarea
           heightState={descHeightState}
           placeholder={t('workshop.briefDesc')}

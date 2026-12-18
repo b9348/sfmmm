@@ -108,6 +108,8 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
   const [modKey, setModKey] = useState(isEdit ? (initialMod.mod_key || '') : '')
   const [category, setCategory] = useState(isEdit ? (initialMod.category || 'v1') : 'v1')
   const [isOriginal, setIsOriginal] = useState(isEdit ? !!initialMod.is_original : false)
+  // SFM 内容（必填）：新建默认不勾选，必须由发布者明确确认；编辑沿用库里的值
+  const [isSfm, setIsSfm] = useState(isEdit ? initialMod.is_sfm !== false : false)
   const [translations, setTranslations] = useState(() => initial.translations)
   // 异步构建回调里判断语言是否已被删除；直接读 state 会拿到闭包旧值。
   const translationsRef = useRef(translations)
@@ -182,7 +184,7 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
   // 新建：文件选择需要 mod_key 和版本号都已填写
   const version = translations[langList[0]]?.version || ''
   const canSelectFile = !!(modKey.trim() && version.trim())
-  const isFormValid = !!(modKey.trim() && Object.values(translations).every(
+  const isFormValid = !!(modKey.trim() && isSfm && Object.values(translations).every(
     trans => trans.name.trim() && trans.version.trim() && trans.description.trim()
   ))
 
@@ -569,6 +571,11 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
       setError(t('workshop.modIdEmpty'))
       return
     }
+    // 「sfm内容」必填：新建必须勾选；编辑时仅能改模组信息的人需要勾选（仅编辑翻译的人不锁定）
+    if ((!isEdit || canEditModInfo) && !isSfm) {
+      setError(t('workshop.isSfmRequired'))
+      return
+    }
     setError('')
     setProgressNotice('')
     setManifestRepairError('')
@@ -590,7 +597,7 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
         for (const [lang, trans] of Object.entries(translations)) {
           emptyInstructionsTranslations[lang] = { ...trans, instructions: '' }
         }
-        const createResult = await createMod({ author_id: user.user_id, mod_key: newModKey, translations: emptyInstructionsTranslations, category, is_original: isOriginal })
+        const createResult = await createMod({ author_id: user.user_id, mod_key: newModKey, translations: emptyInstructionsTranslations, category, is_original: isOriginal, is_sfm: isSfm })
         const newModId = createResult.data.mod_id
 
         // 3. 上传 mod 文件（所有 category 统一走 runReplaceFlow 的"压缩+上传+进度+错误收集"流程）
@@ -666,7 +673,7 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
         // 4. 上传说明中的图片并替换占位符
         const { translations: resolvedTranslations, uploaded } = await resolveTranslationImages(translations, newModId)
         try {
-          await updateMod({ author_id: user.user_id, mod_id: newModId, category, translations: resolvedTranslations, is_original: isOriginal })
+          await updateMod({ author_id: user.user_id, mod_id: newModId, category, translations: resolvedTranslations, is_original: isOriginal, is_sfm: isSfm })
         } catch (e) {
           // 内容没落库：清掉刚上传的图片，避免成为无人引用的孤儿
           deleteUploadedImages(uploaded)
@@ -1114,7 +1121,7 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
 
       // 4. 更新翻译信息（含 mod_key 变更；dev 下 force 跳过后端权限校验）
       try {
-        await updateMod({ author_id: user?.user_id || 0, mod_id: initialMod.id, category, translations: resolvedTranslations, is_original: isOriginal, mod_key: newModKey, force: !!import.meta.env.DEV })
+        await updateMod({ author_id: user?.user_id || 0, mod_id: initialMod.id, category, translations: resolvedTranslations, is_original: isOriginal, is_sfm: canEditModInfo ? isSfm : null, mod_key: newModKey, force: !!import.meta.env.DEV })
       } catch (e) {
         // 内容没落库：清掉刚上传的图片，避免成为无人引用的孤儿
         deleteUploadedImages(uploaded)
@@ -1264,6 +1271,7 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
     modKey, setModKey,
     category, setCategory: handleSetCategory,
     isOriginal, setIsOriginal,
+    isSfm, setIsSfm,
     translations, langList, availableLangs,
     addLang, setAddLang,
     permissions, setPermissions,

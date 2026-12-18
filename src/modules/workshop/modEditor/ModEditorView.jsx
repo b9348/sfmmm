@@ -11,7 +11,7 @@ import { Save24Regular, ArrowLeft24Regular, Info16Regular, Warning24Regular } fr
 import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { useAuth } from '../../../contexts/useAuth'
 import { LanguageTranslationBlock } from '../LanguageTranslationBlock'
-import { CategorySelect, ConfirmDialog, BackButton, ProgressModal, FloatingActions } from '../../../components'
+import { CategorySelect, ConfirmDialog, BackButton, ProgressModal, FloatingActions, RequiredMark } from '../../../components'
 import PermissionSettings from '../PermissionSettings'
 import { ModFilePatchPanel } from './ModFilePatchPanel'
 import { KeepaliveLight } from '../../../components/common/KeepaliveLight'
@@ -127,6 +127,7 @@ export function ModEditorView({ mode, onClose, editor }) {
     modKey, setModKey,
     category, setCategory,
     isOriginal, setIsOriginal,
+    isSfm, setIsSfm,
     translations, langList, availableLangs,
     addLang, setAddLang,
     permissions, setPermissions,
@@ -168,7 +169,8 @@ export function ModEditorView({ mode, onClose, editor }) {
 
   // 选择性替换面板把清单删空后禁止保存：前端按钮先拦截，后端 publish 还有一道 EMPTY_MANIFEST
   const patchEmpty = isEdit && Object.keys(emptyPatchLangs || {}).length > 0
-  const submitDisabled = busy || patchEmpty || updateRequired || (isEdit ? !hasAnyEditPermission : !isFormValid)
+  const submitDisabled = busy || patchEmpty || updateRequired || (isEdit ? (!hasAnyEditPermission || (canEditModInfo && !isSfm)) : !isFormValid)
+  const sfmRequiredMissing = (!isEdit || canEditModInfo) && !isSfm
   // 已构建但未保存的补丁包，或面板里尚未构建的草稿：离开页面都会丢，必须显式确认
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false)
   const hasUnsavedPatch = Object.keys(builtPatches || {}).length > 0 || !!hasUnsavedDraft
@@ -243,10 +245,10 @@ export function ModEditorView({ mode, onClose, editor }) {
       <div style={{ flex: 1, overflow: 'auto', padding: '8px', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
         <div className={styles.formRow}>
           {isEdit ? (
-            <Text className={styles.formLabel}>{t('workshop.modId')}</Text>
+            <Text className={styles.formLabel}>{t('workshop.modId')}<RequiredMark /></Text>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <Text className={styles.formLabel}>{t('workshop.modId')}</Text>
+              <Text className={styles.formLabel}>{t('workshop.modId')}<RequiredMark /></Text>
               <Tooltip
                 content={<span style={{ whiteSpace: 'pre-line', display: 'inline-block', maxWidth: 320 }}>{t('workshop.modIdTooltip')}</span>}
                 relationship="description"
@@ -259,7 +261,7 @@ export function ModEditorView({ mode, onClose, editor }) {
               </Text>
             </div>
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
             {isEdit ? (
               <Input size="small" value={modKey} onChange={(_, d) => setModKey(d.value)} disabled={busy || !canEditModInfo} style={{ flex: 1, minWidth: 0 }} />
             ) : (
@@ -280,7 +282,20 @@ export function ModEditorView({ mode, onClose, editor }) {
               label={t('workshop.isOriginalLabel')}
               style={{ whiteSpace: 'nowrap' }}
             />
+            <Checkbox
+              size="small"
+              checked={isSfm}
+              disabled={busy || (isEdit && !canEditModInfo)}
+              onChange={(_, d) => setIsSfm(!!d.checked)}
+              label={<>{t('workshop.isSfmLabel')}<RequiredMark /></>}
+              style={{ whiteSpace: 'nowrap' }}
+            />
           </div>
+          {sfmRequiredMissing && (
+            <Text size={200} style={{ color: tokens.colorStatusDangerForeground1 }}>
+              {t('workshop.isSfmRequired')}
+            </Text>
+          )}
         </div>
 
         <div className={styles.formRow}>
