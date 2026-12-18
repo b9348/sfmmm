@@ -11,10 +11,11 @@ import { getGamePath } from '../../../services/dbHelper'
 import { localizeError } from '../../../services/appError'
 import { LANGUAGES } from '../../../i18n/languages'
 import { MAX_PLAIN_MOD_FILE_BYTES } from '../../../services/modFileLimits'
+import { isValidVersion } from '../../../utils/version'
 import JSZip from 'jszip'
 
 // 与 Rust 端 is_valid_version 同一口径（版本号会拼进远端对象路径）
-const VERSION_PATTERN = /^[0-9A-Za-z._-]{1,64}$/
+// 见 utils/version.js 的 VERSION_PATTERN / isValidVersion
 
 // 追加去重：按 zipPath（缺失时回退 name）合并条目，新条目覆盖同 key 旧条目
 function mergeEntries(existing, incoming) {
@@ -896,7 +897,7 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
       for (const lang of patchLangs) {
         if (!resolvedPatches[lang].built.changed) continue
         const target = (translations[lang]?.version || '').trim()
-        if (!VERSION_PATTERN.test(target)) {
+        if (!isValidVersion(target)) {
           // 自动构建可能刚打开了进度弹窗：这里中止必须把它关掉，否则会停在「构建中」
           setProgressOpen(false)
           setError(t('workshop.patchVersionInvalid'))

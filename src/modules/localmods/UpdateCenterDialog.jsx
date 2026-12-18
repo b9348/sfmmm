@@ -14,10 +14,11 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components'
-import { ArrowSync24Regular, Cloud24Regular, Dismiss24Regular, Eye24Regular } from '@fluentui/react-icons'
+import { ArrowSync24Regular, Cloud24Regular, Dismiss24Regular, Edit24Regular, Eye24Regular } from '@fluentui/react-icons'
 import { useTranslation } from 'react-i18next'
 import { InstalledVersionBadge } from '../../components'
 import { useUpdateCenter } from '../../contexts/UpdateCenterContext'
+import { SetSubscribedVersionDialog } from '../subscribe/SetSubscribedVersionDialog'
 
 const useStyles = makeStyles({
   surface: {
@@ -101,7 +102,7 @@ const useStyles = makeStyles({
   },
 })
 
-function UpdateRow({ item, onViewMod, onOpenWorkshop, ignoreVersion, ignoreMod }) {
+function UpdateRow({ item, onViewMod, onOpenWorkshop, onSetVersion, ignoreVersion, ignoreMod }) {
   const { t } = useTranslation()
   const styles = useStyles()
   return (
@@ -110,15 +111,26 @@ function UpdateRow({ item, onViewMod, onOpenWorkshop, ignoreVersion, ignoreMod }
         <Text className={styles.title}>{item.displayName}</Text>
         <div className={styles.meta}>
           <InstalledVersionBadge
-            installState={{ status: 'update', installed: item.installedVersion, latest: item.latestVersion }}
+            installState={{
+              status: 'update',
+              installed: item.installedVersion,
+              latest: item.latestVersion,
+              subscriptionOnly: !!item.subscriptionOnly,
+            }}
           />
           {item.ratingCount > 0 && <span>★ {Number(item.ratingAvg || 0).toFixed(1)} ({item.ratingCount})</span>}
         </div>
       </div>
       <div className={styles.actions}>
-        <Button size="small" appearance="subtle" icon={<Eye24Regular />} onClick={() => onViewMod?.(item)}>
-          {t('mods.updateCenter.view')}
-        </Button>
+        {item.subscriptionOnly ? (
+          <Button size="small" appearance="subtle" icon={<Edit24Regular />} onClick={() => onSetVersion?.(item)}>
+            {t('workshop.setVersion')}
+          </Button>
+        ) : (
+          <Button size="small" appearance="subtle" icon={<Eye24Regular />} onClick={() => onViewMod?.(item)}>
+            {t('mods.updateCenter.view')}
+          </Button>
+        )}
         <Button size="small" appearance="subtle" icon={<Cloud24Regular />} onClick={() => onOpenWorkshop?.(item)}>
           {t('mods.updateCenter.openInWorkshop')}
         </Button>
@@ -144,7 +156,9 @@ function IgnoredRow({ item, unignore, onOpenWorkshop }) {
           {item.kind === 'mod'
             ? t('mods.updateCenter.ignoredMod')
             : t('mods.updateCenter.ignoredVersion', { version: item.version })}
-          {item.installedVersion && <span>· {t('mods.updateCenter.installed', { version: item.installedVersion })}</span>}
+          {item.installedVersion && (
+            <span>· {t(item.subscriptionOnly ? 'mods.updateCenter.subscribedInstalled' : 'mods.updateCenter.installed', { version: item.installedVersion })}</span>
+          )}
         </div>
       </div>
       <div className={styles.actions}>
@@ -175,12 +189,14 @@ export function UpdateCenterDialog({ open, onOpenChange, onViewMod, onOpenWorksh
     clearAllIgnores,
   } = useUpdateCenter()
   const [tab, setTab] = useState('updates')
+  const [versionTarget, setVersionTarget] = useState(null)
 
   const handleOpenChange = (_, data) => onOpenChange?.(data.open)
   const checkNow = () => refresh({ force: true, reason: 'manual' })
   const clearAll = () => clearAllIgnores()
 
   return (
+    <>
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogSurface className={styles.surface}>
         <DialogBody>
@@ -215,6 +231,7 @@ export function UpdateCenterDialog({ open, onOpenChange, onViewMod, onOpenWorksh
                     item={item}
                     onViewMod={onViewMod}
                     onOpenWorkshop={onOpenWorkshop}
+                    onSetVersion={(item) => setVersionTarget(item)}
                     ignoreVersion={ignoreVersion}
                     ignoreMod={ignoreMod}
                   />
@@ -241,5 +258,16 @@ export function UpdateCenterDialog({ open, onOpenChange, onViewMod, onOpenWorksh
         </DialogBody>
       </DialogSurface>
     </Dialog>
+    {versionTarget && (
+      <SetSubscribedVersionDialog
+        open={!!versionTarget}
+        onClose={() => setVersionTarget(null)}
+        modKey={versionTarget.modKey}
+        displayName={versionTarget.displayName}
+        currentVersion={versionTarget.installedVersion}
+        latestVersion={versionTarget.latestVersion}
+      />
+    )}
+    </>
   )
 }

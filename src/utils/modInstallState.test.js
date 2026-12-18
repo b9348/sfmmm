@@ -110,6 +110,41 @@ describe('resolveModInstallState', () => {
     })
   })
 
+  it('无文件 mod 订阅：用 translations 版本判断更新并透传 subscriptionOnly', () => {
+    const mod = { mod_key: 'SfmPoC', files: [], translations: { zh: { version: '1.2.0' } } }
+    expect(resolveModInstallState(mod, record({ zh: '1.0.0' }), 'zh')).toEqual({
+      status: 'update',
+      installed: '1.0.0',
+      latest: '1.2.0',
+    })
+    const subscribed = { byLang: { zh: '1.0.0' }, subscriptionOnly: true }
+    expect(resolveModInstallState(mod, subscribed, 'zh')).toEqual({
+      status: 'update',
+      installed: '1.0.0',
+      latest: '1.2.0',
+      subscriptionOnly: true,
+    })
+    expect(resolveModInstallState({ mod_key: 'SfmPoC', files: [], translations: { zh: { version: '1.0.0' } } }, subscribed, 'zh')).toEqual({
+      status: 'latest',
+      installed: '1.0.0',
+      latest: '1.0.0',
+      subscriptionOnly: true,
+    })
+  })
+
+  it('有 files 时仍以 files 版本为准，忽略 translations 版本', () => {
+    const mod = {
+      mod_key: 'HasFile',
+      files: [{ lang_code: 'zh', version: '2.0.0' }],
+      translations: { zh: { version: '9.0.0' } },
+    }
+    expect(resolveModInstallState(mod, record({ zh: '2.0.0' }), 'zh')).toEqual({
+      status: 'latest',
+      installed: '2.0.0',
+      latest: '2.0.0',
+    })
+  })
+
   it('旧数据无 lang_code：按未知处理，不误报最新', () => {
     const mod = { mod_key: 'Old', files: [{ lang_code: 'zh', version: '1.0.0' }] }
     expect(resolveModInstallState(mod, record({}, '1.0.0'), 'zh')).toEqual({

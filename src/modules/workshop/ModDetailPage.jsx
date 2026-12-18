@@ -15,7 +15,7 @@ import {
   Copy24Regular, Save24Regular,
   ChevronDown20Regular,
 } from '@fluentui/react-icons'
-import { installMod, uninstallMod, downloadModArchive, checkModOverwrite } from '../../services/installMod'
+import { installMod, uninstallMod, downloadModArchive, checkModOverwrite, subscribeFilelessMod } from '../../services/installMod'
 import { sendToMdm, copyText } from '../../services/mdmApi'
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { writeTextFile } from '@tauri-apps/plugin-fs'
@@ -48,6 +48,9 @@ import { usePlatform } from '../../hooks/usePlatform'
 import { useScrollCollapse } from '../../hooks/useScrollCollapse'
 import { useModDetailCollapse } from '../../hooks/useModDetailCollapse'
 import { ModFileRow } from './modDetail/ModFileRow'
+import { ModSubscriptionRow } from './modDetail/ModSubscriptionRow'
+import { SetSubscribedVersionDialog } from '../subscribe/SetSubscribedVersionDialog'
+import { useUpdateCenter } from '../../contexts/UpdateCenterContext'
 import { subscribeModDeleted } from './modEvents'
 import { useUserNav } from '../../contexts/useUserNav'
 import { useV2PrereqNotice } from '../../contexts/useV2PrereqNotice'
@@ -309,6 +312,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   // lang→taskId 映射：那样离开页面就全丢，回来只能靠"重新点按钮"才显示进度。
   // installByLang / archiveByLang 按 lang_code 索引，与本页文件行的粒度一致。
   const downloadCenter = useDownloadCenter()
+  const { reloadInstalled } = useUpdateCenter()
   const { removeTask } = downloadCenter
   const subscribeProgress = downloadCenter.installByLang(mod.mod_key)
   const archiveProgress = downloadCenter.archiveByLang(mod.mod_key)
@@ -324,6 +328,11 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   // 详情页会判定未安装，但记录还在、列表卡片也仍显示「可更新」；此时若只按
   // isInstalled 渲染退订按钮，用户就没有入口清理这条失效记录。
   const [hasInstallRecord, setHasInstallRecord] = useState(false)
+  // 无文件 mod 的订阅记录（仅版本/语言，不落盘文件）
+  const [subscription, setSubscription] = useState(null)
+  const [subscribeBusy, setSubscribeBusy] = useState(false)
+  const [subscribeError, setSubscribeError] = useState('')
+  const [versionDialogOpen, setVersionDialogOpen] = useState(false)
   const [uninstalling, setUninstalling] = useState(false)
   const [uninstallError, setUninstallError] = useState('')
   const [confirmUninstall, setConfirmUninstall] = useState(false)
@@ -512,6 +521,37 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   const defaultLang = availableLangs.find(l => l.value === userLang)?.value || availableLangs[0]?.value
   const [selectedLangs, setSelectedLangs] = useState(defaultLang ? [defaultLang] : [])
 
+  // 无文件 mod：可订阅的版本来自各语言翻译里的 version 字段
+  const hasFiles = Array.isArray(mod.files) && mod.files.length > 0
+  const subscriptionEntries = useMemo(() => {
+    if (hasFiles) return []
+    const list = []
+    const seen = new Set()
+    const push = (langCode, trans) => {
+      if (!langCode || seen.has(langCode)) return
+      const version = String(trans?.version ?? '').trim()
+      if (!version) return
+      seen.add(langCode)
+      list.push({
+        langCode,
+        name: trans?.name || mod.display_name || mod.mod_key,
+        version,
+      })
+    }
+    for (const lang of LANGUAGES) push(lang.value, mod.translations?.[lang.value])
+    if (mod.translations && typeof mod.translations === 'object') {
+      for (const [langCode, trans] of Object.entries(mod.translations)) push(langCode, trans)
+    }
+    if (subscription && !seen.has(subscription.langCode)) {
+      push(subscription.langCode || userLang, { name: mod.display_name || mod.mod_key, version: subscription.version })
+    }
+    return list
+  }, [hasFiles, mod.translations, mod.display_name, mod.mod_key, subscription, userLang])
+
+  const subscriptionDialogEntry = subscription
+    ? subscriptionEntries.find(e => e.langCode === subscription.langCode) || null
+    : null
+
   // 重查 SQLite 安装记录刷 installedByLang/isInstalled/installedDir/installedFiles——
   // 切屏回来走 effect 调它；下载 done 时也调它复用既有已安装态显示（打开目录按钮等），
   // 避免另写旁路显示导致样式不一致
@@ -519,7 +559,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
     try {
       const db = await getDb()
       const rows = await db.select(
-        'SELECT category, installed_version, lang_code, manifest FROM installed_workshop_mods WHERE mod_key = $1',
+        'SELECT category, installed_version, lang_code, manifest, subscription_only FROM installed_workshop_mods WHERE mod_key = $1',
         [mod.mod_key]
       )
         let langRows = []
@@ -534,6 +574,21 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         // 记录存在 ≠ 文件还在：退订要清的是记录 + 可能残留的旧文件，
         // 因此只要任一张安装表还有这个 mod 的条目，就必须保留退订入口。
         setHasInstallRecord(rows.length > 0 || langRows.length > 0)
+        // 无文件订阅只记录版本号（subscription_only=1），不参与文件安装校验
+        const subscribedRow = rows.find(r => Number(r.subscription_only) === 1)
+        if (subscribedRow) {
+          setSubscription({
+            langCode: subscribedRow.lang_code || '',
+            version: subscribedRow.installed_version || '',
+          })
+          setInstalledByLang({})
+          setIsInstalled(false)
+          setInstalledDir('')
+          setInstalledFiles([])
+          emitModInstallChanged(mod.mod_key)
+          return
+        }
+        setSubscription(null)
         const byLang = {}
         // 优先使用新表按语言记录
         for (const r of langRows) {
@@ -923,17 +978,39 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
     )
   }, [downloadCenter.tasks, mod.mod_key, t])
 
+  const handleSubscribe = async (entry) => {
+    setSubscribeError('')
+    setSubscribeBusy(true)
+    try {
+      await subscribeFilelessMod({
+        modKey: mod.mod_key,
+        category: mod.category,
+        langCode: entry.langCode,
+        version: entry.version,
+      })
+      await checkInstalled()
+      await reloadInstalled()
+    } catch (e) {
+      setSubscribeError(localizeError(t, e?.message || String(e)))
+    } finally {
+      setSubscribeBusy(false)
+    }
+  }
+
   const handleUninstall = async () => {
     setUninstallError('')
+    setSubscribeError('')
     setUninstalling(true)
     try {
       await uninstallMod({ modKey: mod.mod_key })
       setIsInstalled(false)
       setHasInstallRecord(false)
+      setSubscription(null)
       setConfirmUninstall(false)
       setInstalledDir('')
       setInstalledByLang({})
       setInstalledFiles([])
+      await reloadInstalled()
       // 进度状态由全局下载中心持有（按 mod_key 自动过滤），退订无需清理：
       // 该 mod 若无进行中的任务，中心里本来就没有它的条目
     } catch (e) {
@@ -1286,6 +1363,28 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
             ))}
           </div>
         )}
+        {!hasFiles && subscriptionEntries.length > 0 && (
+          <div className={styles.section}>
+            <Text className={styles.sectionTitle}>{t('workshop.subscriptionSectionTitle')}</Text>
+            <Text className={styles.meta} style={{ display: 'block', marginBottom: '6px' }}>
+              {t('workshop.subscriptionSectionHint')}
+            </Text>
+            {subscriptionEntries.map(entry => (
+              <ModSubscriptionRow
+                key={`${entry.langCode}:${entry.version}`}
+                langCode={entry.langCode}
+                category={mod.category}
+                name={entry.name}
+                version={entry.version}
+                subscription={subscription}
+                busy={subscribeBusy || uninstalling}
+                onSubscribe={() => handleSubscribe(entry)}
+                onSetVersion={() => setVersionDialogOpen(true)}
+                onRequestUnsubscribe={() => setConfirmUninstall(true)}
+              />
+            ))}
+          </div>
+        )}
         {nestedZipHint && (
           <NoticeBar>
             <Text>{t('workshop.overwriteNestedZip')}</Text>
@@ -1304,6 +1403,11 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         {installError && (
           <NoticeBar tone="error">
             <Text>{installError}</Text>
+          </NoticeBar>
+        )}
+        {subscribeError && (
+          <NoticeBar tone="error">
+            <Text>{subscribeError}</Text>
           </NoticeBar>
         )}
         {archiveInfo && (
@@ -1446,15 +1550,27 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         </DialogSurface>
       </Dialog>
 
+      {versionDialogOpen && (
+        <SetSubscribedVersionDialog
+          open
+          onClose={() => setVersionDialogOpen(false)}
+          modKey={mod.mod_key}
+          displayName={subscriptionDialogEntry?.name || mod.display_name || mod.mod_key}
+          currentVersion={subscription?.version || ''}
+          latestVersion={subscriptionDialogEntry?.version || ''}
+          onChanged={checkInstalled}
+        />
+      )}
+
       <ConfirmDialog
         open={confirmUninstall}
         onClose={() => setConfirmUninstall(false)}
-        title={t('workshop.confirmUninstall')}
+        title={subscription ? t('workshop.unsubscribe') : t('workshop.confirmUninstall')}
         onConfirm={handleUninstall}
-        confirmText={uninstalling ? t('workshop.processing') : t('workshop.uninstall')}
+        confirmText={uninstalling ? t('workshop.processing') : subscription ? t('workshop.unsubscribe') : t('workshop.uninstall')}
         confirmDisabled={uninstalling}
       >
-        <Text size="small">{t('workshop.uninstallHint')}</Text>
+        <Text size="small">{subscription ? t('workshop.unsubscribeHint') : t('workshop.uninstallHint')}</Text>
       </ConfirmDialog>
 
       <FloatingActions peek={!isNarrow} collapsed={chromeCollapsed} items={[

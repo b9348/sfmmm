@@ -34,7 +34,28 @@ export function useInstalledVersions({ active = true } = {}) {
         return rec
       }
 
-      // 逐语言表是主数据源：同一 mod 多语言安装各有独立版本
+      // 无文件订阅记录优先：只认主表里的订阅语言/版本，忽略可能残留的逐语言安装行
+      const modRows = await bestEffort(
+        db.select('SELECT mod_key, lang_code, installed_version, subscription_only FROM installed_workshop_mods'),
+        '读取旧安装表',
+      )
+      const subscribedKeys = new Set()
+      for (const row of modRows || []) {
+        const key = String(row.mod_key || '')
+        const version = String(row.installed_version || '')
+        if (!key || !version) continue
+        if (Number(row.subscription_only) === 1) {
+          subscribedKeys.add(key)
+          const lang = String(row.lang_code || '')
+          const rec = ensure(key)
+          rec.subscriptionOnly = true
+          if (lang) rec.byLang[lang] = version
+          else rec.defaultVersion = version
+        }
+      }
+
+      // 逐语言表是文件安装的主数据源：同一 mod 多语言安装各有独立版本；
+      // 已被无文件订阅覆盖的 mod 跳过，避免旧文件记录盖住订阅版本。
       const langRows = await bestEffort(
         db.select('SELECT mod_key, lang_code, installed_version FROM installed_workshop_mod_files'),
         '读取 installed_workshop_mod_files',
@@ -43,7 +64,7 @@ export function useInstalledVersions({ active = true } = {}) {
         // 不做 trim：mod_key 必须与列表 DTO 逐字节一致才能对上，安装/退订也是按原值写库
         const key = String(row.mod_key || '')
         const version = String(row.installed_version || '')
-        if (!key || !version) continue
+        if (!key || !version || subscribedKeys.has(key)) continue
         const lang = String(row.lang_code || '')
         const rec = ensure(key)
         if (lang) {
@@ -55,19 +76,16 @@ export function useInstalledVersions({ active = true } = {}) {
       }
 
       // 旧表兜底：只在逐语言表没有该 mod 的记录时使用，避免覆盖更精确的版本
-      const modRows = await bestEffort(
-        db.select('SELECT mod_key, lang_code, installed_version FROM installed_workshop_mods'),
-        '读取旧安装表',
-      )
       for (const row of modRows || []) {
         // 不做 trim：mod_key 必须与列表 DTO 逐字节一致才能对上，安装/退订也是按原值写库
         const key = String(row.mod_key || '')
         const version = String(row.installed_version || '')
-        if (!key || !version) continue
+        if (!key || !version || subscribedKeys.has(key)) continue
         const existing = byKey.get(key)
         if (existing && Object.keys(existing.byLang).length > 0) continue
         const rec = ensure(key)
         const lang = String(row.lang_code || '')
+        // 订阅行已在上面处理；这里只兜底普通文件安装的旧表记录。
         if (lang) {
           if (!rec.byLang[lang]) rec.byLang[lang] = version
         } else if (!rec.defaultVersion) {

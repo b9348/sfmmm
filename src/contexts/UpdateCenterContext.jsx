@@ -471,6 +471,17 @@ export function UpdateCenterProvider({ children, enabled = true }) {
     () => computeEffectiveUpdates(rawUpdates, ignoredMods, ignoredVersions),
     [rawUpdates, ignoredMods, ignoredVersions],
   )
+
+  // 订阅 / 手动设置版本号 / 退订后的即时刷新入口：
+  // 先重读本地安装表并立即用快照重算，可更新角标和提示同步消失；
+  // 云端校验用 force 立即补一次，不等待结果以免拖慢弹窗关闭。
+  const reloadInstalled = useCallback(async () => {
+    if (!enabled) return
+    await bestEffort(async () => {
+      await loadAll({ initial: false })
+    }, '刷新安装记录')
+    refreshRef.current?.({ force: true, reason: 'install' })
+  }, [enabled, loadAll])
   const counts = useMemo(() => buildBadgeCounts(checkItems, updates), [checkItems, updates])
 
   const itemsByKey = useMemo(() => new Map(checkItems.map((item) => [item.mod_key, item])), [checkItems])
@@ -490,6 +501,7 @@ export function UpdateCenterProvider({ children, enabled = true }) {
         category: item.category,
         ratingAvg: cloud?.ratingAvg || 0,
         ratingCount: cloud?.ratingCount || 0,
+        subscriptionOnly: !!item.subscription_only,
       })
     }
     result.sort((a, b) => a.displayName.localeCompare(b.displayName))
@@ -509,6 +521,7 @@ export function UpdateCenterProvider({ children, enabled = true }) {
         installedVersion: item.installed_version,
         displayName: cloudInfo.get(modKey)?.displayName || modKey,
         category: item.category,
+        subscriptionOnly: !!item.subscription_only,
       })
     }
     for (const [modKey, version] of ignoredVersions) {
@@ -526,6 +539,7 @@ export function UpdateCenterProvider({ children, enabled = true }) {
         installedVersion: item.installed_version,
         displayName: cloudInfo.get(modKey)?.displayName || modKey,
         category: item.category,
+        subscriptionOnly: !!item.subscription_only,
       })
     }
     result.sort((a, b) => a.displayName.localeCompare(b.displayName))
@@ -617,13 +631,14 @@ export function UpdateCenterProvider({ children, enabled = true }) {
     updateItems,
     ignoredItems,
     refresh,
+    reloadInstalled,
     ignoreVersion,
     ignoreMod,
     unignore,
     clearAllIgnores,
   }), [
     installed, updates, modDetails, cloudInfo, loading, checking, error, lastCheckedAt,
-    counts, updateItems, ignoredItems, refresh, ignoreVersion, ignoreMod, unignore, clearAllIgnores,
+    counts, updateItems, ignoredItems, refresh, reloadInstalled, ignoreVersion, ignoreMod, unignore, clearAllIgnores,
   ])
 
   return <UpdateCenterContext.Provider value={value}>{children}</UpdateCenterContext.Provider>

@@ -37,6 +37,9 @@ const mock = vi.hoisted(() => {
 const db = vi.hoisted(() => ({
   modRows: [],
   langRows: [],
+  gamePath: null,
+  executed: [],
+  rowsAffected: 1,
 }))
 
 vi.mock('@tauri-apps/plugin-fs', () => ({
@@ -45,18 +48,21 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 }))
 
 vi.mock('./dbHelper', () => ({
-  getGamePath: async () => mock.GAME,
+  getGamePath: async () => (db.gamePath === null ? mock.GAME : db.gamePath),
   getDb: async () => ({
     select: async (sql) =>
       sql.includes('installed_workshop_mod_files') ? db.langRows : db.modRows,
-    execute: async () => {},
+    execute: async (sql, params) => {
+      db.executed.push({ sql, params })
+      return { rowsAffected: db.rowsAffected }
+    },
   }),
 }))
 
 // pathCheck 依赖 i18n，node 环境里没有 navigator，替身掉即可
 vi.mock('../i18n', () => ({ default: { t: (key) => key } }))
 
-const { uninstallMod } = await import('./installMod')
+const { uninstallMod, subscribeFilelessMod, setSubscribedVersion } = await import('./installMod')
 
 /** 在内存文件树里放一个目录（顺带补齐不存在的父目录） */
 function putDir(path) {
@@ -82,6 +88,9 @@ beforeEach(() => {
   mock.entries.clear()
   db.modRows = []
   db.langRows = []
+  db.gamePath = null
+  db.executed = []
+  db.rowsAffected = 1
   putDir(mock.GAME)
 })
 
@@ -194,6 +203,56 @@ describe('uninstallMod / 恶意 mod_key', () => {
     await uninstallMod({ modKey: 'Foo/' })
 
     expect(has(`${mock.GAME}\\CustomMissions2\\Foo`)).toBe(false)
+  })
+})
+
+describe('uninstallMod / 无文件订阅', () => {
+  it('无需游戏路径、不删文件，只清订阅记录', async () => {
+    db.modRows = [{ category: 'v1', manifest: '', subscription_only: 1 }]
+    db.gamePath = ''
+    putFile(`${mock.GAME}\\CustomMissions\\SfmPoC\\keep.txt`)
+
+    await uninstallMod({ modKey: 'SfmPoC' })
+
+    expect(has(`${mock.GAME}\\CustomMissions\\SfmPoC\\keep.txt`)).toBe(true)
+    expect(db.executed.some((e) => e.sql.includes('DELETE FROM installed_workshop_mods'))).toBe(true)
+    expect(db.executed.some((e) => e.sql.includes('DELETE FROM installed_workshop_mod_files'))).toBe(true)
+  })
+})
+
+describe('subscribeFilelessMod', () => {
+  it('写入 subscription_only=1 的订阅记录并去除版本首尾空白', async () => {
+    await subscribeFilelessMod({ modKey: 'SfmPoC', category: 'v1', langCode: 'zh', version: ' 1.2.3 ' })
+
+    const call = db.executed.find((e) => e.sql.includes('INSERT INTO installed_workshop_mods'))
+    expect(call).toBeTruthy()
+    expect(call.sql).toContain('subscription_only')
+    expect(call.sql).toContain('ON CONFLICT(mod_key) DO UPDATE')
+    expect(call.params).toEqual(['SfmPoC', 'v1', '1.2.3', 'zh'])
+  })
+
+  it('拒绝空版本号', async () => {
+    await expect(
+      subscribeFilelessMod({ modKey: 'SfmPoC', category: 'v1', langCode: 'zh', version: '  ' }),
+    ).rejects.toThrow('VERSION_INVALID')
+    expect(db.executed).toHaveLength(0)
+  })
+})
+
+describe('setSubscribedVersion', () => {
+  it('只更新订阅行的版本号', async () => {
+    await setSubscribedVersion('SfmPoC', '2.0.0')
+
+    const call = db.executed.find((e) => e.sql.includes('UPDATE installed_workshop_mods'))
+    expect(call.sql).toContain('subscription_only = 1')
+    expect(call.params).toEqual(['2.0.0', 'SfmPoC'])
+  })
+
+  it('拒绝非法版本号；未命中订阅行时抛错', async () => {
+    await expect(setSubscribedVersion('SfmPoC', 'bad version')).rejects.toThrow('VERSION_INVALID')
+
+    db.rowsAffected = 0
+    await expect(setSubscribedVersion('SfmPoC', '2.0.0')).rejects.toThrow('未找到订阅记录')
   })
 })
 

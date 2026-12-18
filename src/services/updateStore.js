@@ -10,7 +10,7 @@ import { getDb } from './dbHelper'
 export async function loadInstalledRows() {
   const db = await getDb()
   const mainRows = await db.select(
-    'SELECT mod_key, installed_version, category, lang_code, manifest, file_hash, file_hashes FROM installed_workshop_mods',
+    'SELECT mod_key, installed_version, category, lang_code, manifest, file_hash, file_hashes, subscription_only FROM installed_workshop_mods',
   )
   const fileRows = await db.select(
     'SELECT mod_key, lang_code, installed_version, file_hash, manifest FROM installed_workshop_mod_files',

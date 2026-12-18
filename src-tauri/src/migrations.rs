@@ -432,6 +432,14 @@ pub fn all() -> Vec<Migration> {
             );",
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 29,
+            description: "add_subscription_only_to_installed_workshop_mods",
+            // 无文件 mod 的订阅记录：只跟踪版本/更新检测，不对应任何本地文件。
+            // 旧记录与文件安装记录默认 0；真实文件安装写回时也会重置为 0。
+            sql: "ALTER TABLE installed_workshop_mods ADD COLUMN subscription_only INTEGER NOT NULL DEFAULT 0;",
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

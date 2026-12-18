@@ -42,7 +42,7 @@ export function FileRow({ langCode, category, name, version, fileSize, footer, c
         {category && <CategoryBadge category={category} style={{ whiteSpace: 'nowrap' }} />}
         {name && <Text size="small" truncate style={{ flex: 1 }}>{name}</Text>}
         <Text size="small">v{version}</Text>
-        <Text size="small" className={styles.meta}>{formatBytes(fileSize)}</Text>
+        {fileSize != null && <Text size="small" className={styles.meta}>{formatBytes(fileSize)}</Text>}
         {children}
       </div>
       {footer}

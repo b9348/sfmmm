@@ -57,17 +57,21 @@ export function buildCheckItems(mainRows = [], fileRows = []) {
     const modKey = String(row?.mod_key || '').trim()
     if (!modKey || seen.has(modKey)) continue
     seen.add(modKey)
-    const files = filesByKey.get(modKey) || []
+    const subscriptionOnly = Number(row?.subscription_only) === 1
+    // 无文件订阅不存在本地文件清单，忽略可能残留的逐语言安装行，
+    // 始终以订阅主表的版本/语言为准（手动设置版本号也只改这一行）。
+    const files = subscriptionOnly ? [] : filesByKey.get(modKey) || []
     const langCode = pickCheckLang(row.lang_code, files)
     const file = files.find((entry) => String(entry.lang_code) === langCode)
     const detail = {
       mod_key: modKey,
-      installed_version: String(file?.installed_version || row.installed_version || ''),
+      installed_version: String((subscriptionOnly ? row.installed_version : file?.installed_version || row.installed_version) || ''),
       category: String(row.category || ''),
       lang_code: langCode,
-      manifest: file?.manifest || row.manifest || '',
-      file_hash: file?.file_hash || row.file_hash || '',
-      file_hashes: row.file_hashes || '',
+      manifest: subscriptionOnly ? '' : (file?.manifest || row.manifest || ''),
+      file_hash: subscriptionOnly ? '' : (file?.file_hash || row.file_hash || ''),
+      file_hashes: subscriptionOnly ? '' : (row.file_hashes || ''),
+      ...(subscriptionOnly ? { subscription_only: true } : {}),
     }
     items.push(detail)
   }
@@ -84,6 +88,7 @@ export function buildModDetails(checkItems = []) {
       manifest: item.manifest,
       fileHash: item.file_hash || '',
       fileHashes: item.file_hashes || '',
+      ...(item.subscription_only ? { subscriptionOnly: true } : {}),
     })
   }
   return details

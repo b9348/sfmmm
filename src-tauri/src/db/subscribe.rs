@@ -503,9 +503,10 @@ fn approved_path_keys(base: &str, approved: &[String]) -> HashSet<String> {
 /// 这种记录无法逐条判断文件归属，与下载前预检保持同一口径——同路径的
 /// 「无归属」文件按本 mod 自身旧安装处理，否则每次重装都会逼用户确认一遍。
 fn mod_is_legacy_without_manifest(conn: &Connection, mod_key: &str) -> bool {
+    // 无文件订阅记录 manifest 恒为空，不能当成「旧版无清单安装」处理。
     let installed_manifest: Option<String> = conn
         .query_row(
-            "SELECT manifest FROM installed_workshop_mods WHERE mod_key = ?",
+            "SELECT manifest FROM installed_workshop_mods WHERE mod_key = ? AND COALESCE(subscription_only, 0) = 0",
             rusqlite::params![mod_key],
             |r| r.get::<_, Option<String>>(0),
         )
@@ -588,6 +589,17 @@ fn scan_deploy_conflicts(
 /// 有逐语言记录时只看该语言（其它语言的文件不能算作本次语言的残留）；
 /// 只有旧数据（无逐语言行）时才回退 mod 级 manifest。
 fn load_installed_manifest(conn: &Connection, mod_key: &str, lang_code: &str) -> Option<String> {
+    // 无文件订阅优先：即使残留了旧逐语言安装行，也不作为本次文件安装的旧清单。
+    let subscription_only: i64 = conn
+        .query_row(
+            "SELECT COALESCE(subscription_only, 0) FROM installed_workshop_mods WHERE mod_key = ?",
+            rusqlite::params![mod_key],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if subscription_only == 1 {
+        return None;
+    }
     let has_lang_rows: i64 = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM installed_workshop_mod_files WHERE mod_key = ?)",
@@ -609,7 +621,7 @@ fn load_installed_manifest(conn: &Connection, mod_key: &str, lang_code: &str) ->
             .filter(|m| !m.trim().is_empty());
     }
     conn.query_row(
-        "SELECT manifest FROM installed_workshop_mods WHERE mod_key = ?",
+        "SELECT manifest FROM installed_workshop_mods WHERE mod_key = ? AND COALESCE(subscription_only, 0) = 0",
         rusqlite::params![mod_key],
         |r| r.get::<_, String>(0),
     )
@@ -704,10 +716,11 @@ pub async fn db_check_mod_overwrite(
     tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
         let conn = open_sqlite(&app)?;
         let index = build_owner_index(&conn, &base_for_scan);
-        // 当前 mod 的安装记录（category），冲突归类与残留判定共用
+        // 当前 mod 的安装记录（category），冲突归类与残留判定共用；
+        // 无文件订阅记录不算安装记录，避免后续首次安装文件时被当作旧数据放行冲突。
         let installed_category: Option<String> = conn
             .query_row(
-                "SELECT category FROM installed_workshop_mods WHERE mod_key = ?",
+                "SELECT category FROM installed_workshop_mods WHERE mod_key = ? AND COALESCE(subscription_only, 0) = 0",
                 rusqlite::params![mod_key_for_scan],
                 |r| r.get(0),
             )
@@ -1303,13 +1316,13 @@ fn write_install_record(
         .ok();
     if existing.is_some() {
         conn.execute(
-            "UPDATE installed_workshop_mods SET category = ?, installed_version = ?, file_hash = ?, lang_code = ?, manifest = ?, file_hashes = ? WHERE mod_key = ?",
+            "UPDATE installed_workshop_mods SET category = ?, installed_version = ?, file_hash = ?, lang_code = ?, manifest = ?, file_hashes = ?, subscription_only = 0 WHERE mod_key = ?",
             rusqlite::params![category, version, file_hash, lang_code, manifest, file_hashes.unwrap_or(""), mod_key],
         )
         .map_err(|e| format!("更新安装记录失败: {e}"))?;
     } else {
         conn.execute(
-            "INSERT INTO installed_workshop_mods (mod_key, category, installed_version, file_hash, lang_code, manifest, file_hashes) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO installed_workshop_mods (mod_key, category, installed_version, file_hash, lang_code, manifest, file_hashes, subscription_only) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
             rusqlite::params![mod_key, category, version, file_hash, lang_code, manifest, file_hashes.unwrap_or("")],
         )
         .map_err(|e| format!("写入安装记录失败: {e}"))?;
@@ -1883,7 +1896,17 @@ pub async fn db_subscribe_mod(
                 |r| r.get(0),
             )
             .unwrap_or(0);
-        let recorded: Option<(String, String)> = if has_lang_rows > 0 {
+        let subscription_only: i64 = conn
+            .query_row(
+                "SELECT COALESCE(subscription_only, 0) FROM installed_workshop_mods WHERE mod_key = ?",
+                rusqlite::params![mod_key],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let recorded: Option<(String, String)> = if subscription_only == 1 {
+            // 无文件订阅记录不代表文件已安装，允许后续提供文件时正常下载安装。
+            None
+        } else if has_lang_rows > 0 {
             conn.query_row(
                 "SELECT manifest FROM installed_workshop_mod_files WHERE mod_key = ? AND lang_code = ?",
                 rusqlite::params![mod_key, lang_code],
@@ -2222,8 +2245,9 @@ fn task_identity(app_handle: &tauri::AppHandle, task_id: i64) -> (String, String
 #[cfg(test)]
 mod tests {
     use super::{
-        approved_path_keys, collect_zip_targets, mod_key_is_traversal, path_key,
-        safe_zip_path, scan_deploy_conflicts,
+        approved_path_keys, collect_zip_targets, load_installed_manifest,
+        mod_is_legacy_without_manifest, mod_key_is_traversal, path_key, safe_zip_path,
+        scan_deploy_conflicts,
     };
     use std::collections::HashSet;
     use std::path::{Path, PathBuf};
@@ -2337,13 +2361,13 @@ mod tests {
 
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
-            "CREATE TABLE installed_workshop_mods (mod_key TEXT, category TEXT, manifest TEXT);
+            "CREATE TABLE installed_workshop_mods (mod_key TEXT, category TEXT, manifest TEXT, subscription_only INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE installed_workshop_mod_files (mod_key TEXT, manifest TEXT);
              CREATE TABLE subscription_tasks (id INTEGER, mod_key TEXT, display_name TEXT);",
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO installed_workshop_mods VALUES (?1, ?2, ?3)",
+            "INSERT INTO installed_workshop_mods (mod_key, category, manifest) VALUES (?1, ?2, ?3)",
             rusqlite::params!["ModB", "dll", "[\"x.dll\"]"],
         )
         .unwrap();
@@ -2401,7 +2425,7 @@ mod tests {
         // 旧数据形态（有安装记录、无逐语言清单、mod 级 manifest 为空）：
         // 与预检一致，无归属文件按本 mod 自身旧安装处理，不再弹确认
         conn.execute(
-            "INSERT INTO installed_workshop_mods VALUES (?1, ?2, ?3)",
+            "INSERT INTO installed_workshop_mods (mod_key, category, manifest) VALUES (?1, ?2, ?3)",
             rusqlite::params!["ModA", "dll", ""],
         )
         .unwrap();
@@ -2415,5 +2439,44 @@ mod tests {
         .is_empty());
 
         let _ = std::fs::remove_dir_all(&base_dir);
+    }
+
+    #[test]
+    fn subscription_only_row_is_not_legacy_install() {
+        use rusqlite::Connection;
+
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE installed_workshop_mods (
+                mod_key TEXT,
+                manifest TEXT,
+                subscription_only INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE installed_workshop_mod_files (mod_key TEXT, lang_code TEXT, manifest TEXT);",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO installed_workshop_mods (mod_key, manifest, subscription_only) VALUES (?1, ?2, ?3)",
+            rusqlite::params!["ModSub", "", 1],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO installed_workshop_mod_files (mod_key, lang_code, manifest) VALUES (?1, ?2, ?3)",
+            rusqlite::params!["ModSub", "zh", "[\"stale.dll\"]"],
+        )
+        .unwrap();
+
+        // 无文件订阅记录 manifest 为空，但绝不能被当作旧版无清单安装：
+        // 否则后续首次安装文件时会跳过覆盖冲突检查，残留判定也会误用旧清单。
+        assert!(!mod_is_legacy_without_manifest(&conn, "ModSub"));
+        assert_eq!(load_installed_manifest(&conn, "ModSub", "zh"), None);
+
+        // 同一 schema 下普通无清单安装记录仍保持旧版兼容语义
+        conn.execute(
+            "INSERT INTO installed_workshop_mods (mod_key, manifest, subscription_only) VALUES (?1, ?2, ?3)",
+            rusqlite::params!["ModLegacy", "", 0],
+        )
+        .unwrap();
+        assert!(mod_is_legacy_without_manifest(&conn, "ModLegacy"));
     }
 }

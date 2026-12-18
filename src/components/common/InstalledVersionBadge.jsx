@@ -10,8 +10,8 @@ const useStyles = makeStyles({
 })
 
 /**
- * 已安装版本徽章：创意工坊列表、本地模组卡片、更新弹窗共用同一套表现形式。
- * installState: { status: 'latest' | 'update' | 'unknown', installed, latest? }
+ * 已安装/已订阅版本徽章：创意工坊列表、本地模组卡片、更新弹窗共用同一套表现形式。
+ * installState: { status: 'latest' | 'update' | 'unknown', installed, latest?, subscriptionOnly? }
  */
 export function InstalledVersionBadge({ installState, className }) {
   const { t } = useTranslation()
@@ -21,11 +21,12 @@ export function InstalledVersionBadge({ installState, className }) {
 
   const latest = String(installState?.latest || '').trim()
   const status = installState?.status
+  const subscribed = !!installState?.subscriptionOnly
   const hint = status === 'update' && latest
-    ? t('workshop.installedUpdateHint', { installed, latest })
+    ? t(subscribed ? 'workshop.subscribedUpdateHint' : 'workshop.installedUpdateHint', { installed, latest })
     : status === 'latest'
-      ? t('workshop.installedLatestHint')
-      : t('workshop.installedUnknownHint')
+      ? t(subscribed ? 'workshop.subscribedLatestHint' : 'workshop.installedLatestHint')
+      : t(subscribed ? 'workshop.subscribedUnknownHint' : 'workshop.installedUnknownHint')
 
   return (
     <span className={mergeClasses(styles.root, className)} title={hint}>
@@ -35,11 +36,11 @@ export function InstalledVersionBadge({ installState, className }) {
         </Badge>
       ) : status === 'latest' ? (
         <Badge size="small" appearance="tint" color="success">
-          {t('workshop.installedLatest', { version: installed })}
+          {t(subscribed ? 'workshop.subscribedLatest' : 'workshop.installedLatest', { version: installed })}
         </Badge>
       ) : (
         <Badge size="small" appearance="outline">
-          {t('workshop.installedVersion', { version: installed })}
+          {t(subscribed ? 'workshop.subscribedVersion' : 'workshop.installedVersion', { version: installed })}
         </Badge>
       )}
     </span>

@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { getGamePath, getDb } from './dbHelper'
 import { blockInvalidPath, isSafeModKey, isSafeRelativePath } from './pathCheck'
 import { emitModInstallChanged } from './modInstallEvents'
+import { isValidVersion } from '../utils/version'
 
 /**
  * 订阅下载（改造为后端执行）：创建后台任务并立即返回 taskId。
@@ -175,19 +176,56 @@ function mergeManifestLists(manifests) {
   return [...out]
 }
 
-export async function uninstallMod({ modKey }) {
+/**
+ * 无文件 mod 订阅：仅记录所选语言的版本号，供更新检测使用，不下载/解压任何文件。
+ * 同一 mod 只保留一条订阅记录（与更新中心「一个模组一条检查项」一致），
+ * 重新订阅会覆盖之前的订阅语言与版本；真实文件安装写回时会把标记重置为 0。
+ */
+export async function subscribeFilelessMod({ modKey, category, langCode, version }) {
+  if (!modKey) throw new Error('缺少模组标识')
+  const normalizedVersion = String(version ?? '').trim()
+  if (!normalizedVersion) throw new Error('VERSION_INVALID')
+  const db = await getDb()
+  await db.execute(
+    `INSERT INTO installed_workshop_mods
+       (mod_key, category, installed_version, file_hash, lang_code, manifest, file_hashes, subscription_only)
+     VALUES ($1, $2, $3, '', $4, '', '', 1)
+     ON CONFLICT(mod_key) DO UPDATE SET
+       category = excluded.category,
+       installed_version = excluded.installed_version,
+       file_hash = '',
+       lang_code = excluded.lang_code,
+       manifest = '',
+       file_hashes = '',
+       subscription_only = 1`,
+    [modKey, category || '', normalizedVersion, langCode || ''],
+  )
+  emitModInstallChanged(modKey)
+}
+
+/**
+ * 手动设置已订阅无文件 mod 的本地版本号（用户从网盘等渠道自行更新后调用）。
+ * 写入后版本一致，更新中心的可更新角标/提示随之消除。
+ */
+export async function setSubscribedVersion(modKey, version) {
+  if (!modKey) throw new Error('缺少模组标识')
+  const normalizedVersion = String(version ?? '').trim()
+  if (!isValidVersion(normalizedVersion)) throw new Error('VERSION_INVALID')
+  const db = await getDb()
+  const result = await db.execute(
+    'UPDATE installed_workshop_mods SET installed_version = $1 WHERE mod_key = $2 AND subscription_only = 1',
+    [normalizedVersion, modKey],
+  )
+  if (!result?.rowsAffected) throw new Error('未找到订阅记录')
+  emitModInstallChanged(modKey)
+}
+
+async function removeInstalledFiles({ modKey, db, category, manifest }) {
   const gamePath = await getGamePath()
   if (!gamePath) {
     throw new Error('未配置游戏路径')
   }
 
-  const db = await getDb()
-  const rows = await db.select('SELECT category, manifest FROM installed_workshop_mods WHERE mod_key = $1', [modKey])
-  if (rows.length === 0) {
-    throw new Error('未找到安装记录')
-  }
-
-  const { category, manifest } = rows[0]
   // 同一 mod 的多语言是各自独立安装的（installed_workshop_mod_files 按
   // mod_key+lang_code 存 manifest），而 mod 级行只保留最后一次安装的语言。
   // 退订删的是整个 mod，必须按所有语言清单的并集清理，否则其它语言独有的
@@ -350,6 +388,23 @@ export async function uninstallMod({ modKey }) {
     } else {
       console.warn(`[uninstallMod] mod_key 不合法，跳过 mod 目录清理: ${modKey}`)
     }
+  }
+}
+
+export async function uninstallMod({ modKey }) {
+  const db = await getDb()
+  const rows = await db.select(
+    'SELECT category, manifest, subscription_only FROM installed_workshop_mods WHERE mod_key = $1',
+    [modKey],
+  )
+  if (rows.length === 0) {
+    throw new Error('未找到安装记录')
+  }
+  const { category, manifest } = rows[0]
+  // 无文件订阅没有落盘文件，不需要游戏路径，也不能走按 mod_key 递归清理旧目录的
+  // 安装清理分支；只删本地订阅/安装记录即可。
+  if (Number(rows[0].subscription_only) !== 1) {
+    await removeInstalledFiles({ modKey, db, category, manifest })
   }
 
   // 删除 SQLite 安装记录

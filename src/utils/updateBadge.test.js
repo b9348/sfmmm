@@ -65,6 +65,38 @@ describe('updateBadge', () => {
     })
   })
 
+  it('无文件订阅项只用主表版本，不被残留逐语言安装行覆盖', () => {
+    const items = buildCheckItems(
+      [main({ subscription_only: 1, installed_version: '1.0.0', lang_code: 'zh', file_hash: 'stale', manifest: '["old"]' })],
+      [{ mod_key: 'BindKit', lang_code: 'zh', installed_version: '9.9.9', file_hash: 'file-hash', manifest: '["file"]' }],
+    )
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({
+      mod_key: 'BindKit',
+      installed_version: '1.0.0',
+      lang_code: 'zh',
+      manifest: '',
+      file_hash: '',
+      file_hashes: '',
+      subscription_only: true,
+    })
+    expect(buildModDetails(items).get('BindKit')).toMatchObject({
+      version: '1.0.0',
+      subscriptionOnly: true,
+      manifest: '',
+      fileHash: '',
+    })
+  })
+
+  it('无文件订阅且主表缺语言时，不借用逐语言行语言', () => {
+    const items = buildCheckItems(
+      [main({ subscription_only: 1, installed_version: '1.0.0', lang_code: '' })],
+      [{ mod_key: 'BindKit', lang_code: 'ja', installed_version: '2.0.0' }],
+    )
+    expect(items[0].lang_code).toBe('zh')
+    expect(items[0].installed_version).toBe('1.0.0')
+  })
+
   it('角标按分类计数，total 为三项之和', () => {
     const items = [
       { mod_key: 'A', category: 'v1' },
