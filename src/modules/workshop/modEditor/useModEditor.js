@@ -12,6 +12,7 @@ import { localizeError } from '../../../services/appError'
 import { LANGUAGES } from '../../../i18n/languages'
 import { MAX_PLAIN_MOD_FILE_BYTES } from '../../../services/modFileLimits'
 import { isValidVersion } from '../../../utils/version'
+import { isSfmOnlyChange } from '../../../utils/modEditorChange'
 import JSZip from 'jszip'
 
 // 与 Rust 端 is_valid_version 同一口径（版本号会拼进远端对象路径）
@@ -705,6 +706,46 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
         const keyCheck = await checkModKey(newModKey)
         if (keyCheck.exists) {
           setError('已存在，请前往更新对应语言文件')
+          return
+        }
+      }
+
+      // 仅改「sfm内容」时走轻量保存：不碰文件和翻译，避免自动清单自愈/发布刷新 updated_at。
+      // 有任何待处理文件改动或工作区草稿时必须走完整保存，不能静默丢弃。
+      if (isEdit) {
+        const hasPendingFileChanges =
+          Object.values(modFiles).some(entries => (entries || []).length > 0)
+          || Object.values(builtPatches).some(item => !!item?.built)
+          || hasUnsavedDraft
+          || Object.keys(emptyPatchLangs).length > 0
+          || Object.values(patchDrafts).some(draft => !!draft && (
+            (draft.selected || []).length > 0
+            || (draft.excluded || []).length > 0
+            || (draft.added || []).length > 0
+            || (draft.replaced || []).length > 0
+          ))
+          || Object.keys(existingFiles).some(lang =>
+            !!localStorage.getItem(modEditWorkspaceKey(user?.user_id || 0, initialMod.id, lang))
+          )
+        if (!hasPendingFileChanges && isSfmOnlyChange({
+          initialMod,
+          initialTranslations: initial.translations,
+          initialPermissions: initial.permissions,
+          modKey: newModKey,
+          category,
+          isOriginal,
+          isSfm,
+          translations,
+          permissions,
+        })) {
+          await updateMod({
+            author_id: user?.user_id || 0,
+            mod_id: initialMod.id,
+            is_sfm: isSfm,
+            force: !!import.meta.env.DEV,
+          })
+          onUpdated()
+          onClose()
           return
         }
       }
