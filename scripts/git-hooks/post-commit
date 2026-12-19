@@ -1,0 +1,8 @@
+#!/bin/sh
+# sfmmm git hook（post-commit）— 由 `pnpm hooks:install` 安装，源文件 scripts/git-hooks/post-commit。
+# 提交后后台回收 Cargo 旧的 build/<pkg>/<hash> 目录（pnpm clean:target --apply）：
+# 只删「不是最新、也没被 .fingerprint 引用」的过期目录，不影响增量编译速度。
+ROOT=$(git rev-parse --show-toplevel)
+[ -f "$ROOT/scripts/clean-target.mjs" ] || exit 0
+(cd "$ROOT" && nohup node scripts/clean-target.mjs --apply >/dev/null 2>&1 </dev/null &)
+exit 0

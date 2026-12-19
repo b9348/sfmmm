@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 const SOURCE_DIR = path.join(ROOT, 'scripts', 'git-hooks')
-const MARKER = 'sfmmm version bump hook'
-const HOOKS = ['pre-commit']
+const MARKER = 'sfmmm git hook'
+const HOOKS = ['post-commit']
 
 function fail(message) {
   console.error(`✘ ${message}`)

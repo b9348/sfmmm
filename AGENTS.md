@@ -41,12 +41,12 @@ Axum 服务端（另一个仓库）
 
 ## 发版
 
-- `.github/workflows/release.yml` 由 `main` 分支 push 触发，只构建客户端安装包。
+- `.github/workflows/release.yml` 由 `v*` 标签 push 触发（普通 push 不触发），只构建客户端安装包。发版流程：`pnpm version:bump`（或 `--set x.y.z`）→ 提交 → `git tag vX.Y.Z && git push origin vX.Y.Z`；标签必须与版本文件一致，preflight 会校验。
 - Android 独立构建/发版走 `android-v*` 标签或手动 dispatch（`.github/workflows/android.yml`）；`apk` 分支已废弃，不要再从该分支出包。
 - 本地 `pnpm release` 默认写服务端 `version_config`（`admin_set_version`）。服务端配置拆库后由 `SFMMM_CLOUD_ENV` 指向 AxumVue 仓的 `server/.env`，或直接用 `SFMMM_PUBLIC_BASE_URL` / `SFMMM_ADMIN_TOKEN` / `R2_*` 环境变量；`--no-db` 可跳过。
 - 构建产物指纹见 `scripts/build-meta.mjs`：`pnpm release --skip-build` 复用本地包前会比对 HEAD 与 `.env` 哈希，不匹配直接拒绝，不要绕过。
 - 版本号需保持一致（`package.json` 恒为 0.0.0 不参与）：`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`src/version.js`、`src-tauri/tauri.android.conf.json`。
-- 装过 `pnpm hooks:install` 的克隆上，pre-commit 每次提交会把补丁号 +1 并自动 `git add` 上述四个文件与 `src-tauri/Cargo.lock`（合并提交、只改版本文件、`SFMMM_SKIP_VERSION_BUMP=1` 时跳过）；`tauri.android.conf.json` 会无条件跟随前三者，即使之前落后也会同步。没装钩子的克隆仍需手工保持一致。
+- 版本号只在发版时手动改（`pnpm version:bump`，会同步上述四个文件与 `src-tauri/Cargo.lock`；`tauri.android.conf.json` 无条件跟随前三者），不再每次提交自动 +1。`pnpm hooks:install` 安装的 post-commit 钩子只负责提交后后台回收 target 旧指纹目录（`scripts/clean-target.mjs`）。
 
 ## 前端错误处理
 

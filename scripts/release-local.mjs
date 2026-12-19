@@ -15,7 +15,7 @@
  *   pnpm release --keep-old=1          # 清理旧包时保留最近 1 个旧版本
  *   pnpm release --verbose             # 子进程输出直出（同时关闭进度面板）
  *
- * 版本号由 .git/hooks/pre-commit 每次提交自动 +1，本脚本不做 bump：
+ * 发版前先手动改版本号（`pnpm version:bump` 或 `--set x.y.z`），本脚本不做 bump：
  * 安装包内的版本与 latest.json 的版本必须完全一致，否则客户端会陷入
  * 「提示更新 → 装上还是旧版 → 再次提示」的循环。
  *
@@ -807,7 +807,7 @@ async function tCompare(t) {
   if (info.version) {
     const cmp = compareVersion(ctx.version, info.version)
     if (cmp === 0) {
-      if (!force) throw new Abort(`线上已是 v${info.version}，本次没有新版本可发（先提交一次让钩子升版本，或用 --force）`)
+      if (!force) throw new Abort(`线上已是 v${info.version}，本次没有新版本可发（先执行 pnpm version:bump 升版本，或用 --force）`)
       t.details.push(`${SYM.warn} 线上同版本，按 --force 重发`)
     } else if (cmp < 0) {
       throw new Error(`本地 v${ctx.version} 低于线上 v${info.version}，先 git pull 或检查版本号，避免版本倒退`)

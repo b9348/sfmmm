@@ -1,11 +1,13 @@
 name: Build & Release
 
-# push main 即触发完整发版（Windows exe + Android arm64 APK）。
-# 版本由 pre-commit hook 每次提交自动递增；推 v* tag 仍可单独触发。
+# 推 v* 标签触发完整发版（Windows exe + Android arm64 APK）；普通 push 不触发。
+# 发版前先更新版本号并提交，再打与版本号一致的标签（preflight 会校验）：
+#   pnpm version:bump                  # 或 node scripts/bump-version.mjs --set x.y.z
+#   git add -A && git commit -m "chore(release): vX.Y.Z"
+#   git tag vX.Y.Z && git push origin vX.Y.Z
 # workflow_dispatch 默认只跑 preflight，显式传 dry_run=false 才会构建。
 on:
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
     inputs:
