@@ -934,3 +934,16 @@ export async function listMyDiscussionComments({ author_id, page = 1, page_size 
     page_size: res.data?.page_size || page_size,
   }
 }
+
+// ── 我的评论（模组评论，含楼中楼）：comment_id / mod_id / mod_name / is_reply ──
+
+export async function listMyComments({ author_id, lang = 'zh', page = 1, page_size = 20 } = {}) {
+  const res = await dbCall('db_list_my_comments', { author_id, lang, page, page_size })
+  return {
+    success: true,
+    comments: res.data?.comments || [],
+    total: res.data?.total || 0,
+    page: res.data?.page || 1,
+    page_size: res.data?.page_size || page_size,
+  }
+}

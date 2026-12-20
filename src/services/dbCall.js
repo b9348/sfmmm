@@ -95,6 +95,7 @@ function withTimeout(promise, ms) {
 const CACHEABLE_COMMANDS = new Set([
   'db_list_mods', 'db_list_my_mods', 'db_list_liked_mods', 'db_list_rated_mods',
   'db_list_discussions', 'db_list_liked_discussions', 'db_list_my_discussions', 'db_list_my_discussion_comments',
+  'db_list_my_comments',
   'db_get_mod_detail', 'db_get_discussion_detail',
   'db_get_comments', 'db_get_replies',
   'db_get_discussion_comments', 'db_get_discussion_replies',
@@ -110,6 +111,7 @@ const CACHEABLE_COMMANDS = new Set([
 const FALLBACK_ONLY_COMMANDS = new Set([
   'db_list_my_mods', 'db_list_liked_mods', 'db_list_rated_mods',
   'db_list_liked_discussions', 'db_list_my_discussions', 'db_list_my_discussion_comments',
+  'db_list_my_comments',
   'db_get_user_public_profile',
   'db_locate_mod_comment', 'db_locate_discussion_comment',
 ])
@@ -157,9 +159,9 @@ export function subscribeClientOutdated(callback) {
 // 写命令成功后需失效的缓存命令族（整族失效而非精确定位：
 // cache_key 是参数级 JSON，命令名前缀失效简单可靠；保留量由字节预算控制）
 const WRITE_FAMILIES = {
-  db_add_comment: ['db_get_comments', 'db_get_replies', 'db_get_mod_detail', 'db_list_mods', 'db_locate_mod_comment'],
-  db_edit_comment: ['db_get_comments', 'db_get_replies', 'db_get_mod_detail'],
-  db_delete_comment: ['db_get_comments', 'db_get_replies', 'db_get_mod_detail', 'db_list_mods', 'db_locate_mod_comment'],
+  db_add_comment: ['db_get_comments', 'db_get_replies', 'db_get_mod_detail', 'db_list_mods', 'db_locate_mod_comment', 'db_list_my_comments'],
+  db_edit_comment: ['db_get_comments', 'db_get_replies', 'db_get_mod_detail', 'db_list_my_comments'],
+  db_delete_comment: ['db_get_comments', 'db_get_replies', 'db_get_mod_detail', 'db_list_mods', 'db_locate_mod_comment', 'db_list_my_comments'],
   db_like_mod: ['db_get_mod_detail', 'db_list_mods', 'db_list_liked_mods', 'db_list_game_masters'],
   db_unlike_mod: ['db_get_mod_detail', 'db_list_mods', 'db_list_liked_mods', 'db_list_game_masters'],
   db_rate_mod: ['db_get_mod_detail', 'db_list_mods', 'db_list_rated_mods'],
@@ -169,8 +171,8 @@ const WRITE_FAMILIES = {
   db_unboost_mod: ['db_get_mod_detail'],
   db_create_mod: ['db_list_mods', 'db_get_mod_detail', 'db_list_my_mods', 'db_list_game_masters'],
   db_update_mod: ['db_list_mods', 'db_get_mod_detail', 'db_list_my_mods', 'db_list_game_masters'],
-  db_delete_mod: ['db_list_mods', 'db_get_mod_detail', 'db_list_my_mods', 'db_list_liked_mods', 'db_list_rated_mods', 'db_list_game_masters'],
-  db_force_delete_mod: ['db_list_mods', 'db_get_mod_detail', 'db_list_my_mods', 'db_list_liked_mods', 'db_list_rated_mods', 'db_list_game_masters'],
+  db_delete_mod: ['db_list_mods', 'db_get_mod_detail', 'db_list_my_mods', 'db_list_liked_mods', 'db_list_rated_mods', 'db_list_game_masters', 'db_list_my_comments'],
+  db_force_delete_mod: ['db_list_mods', 'db_get_mod_detail', 'db_list_my_mods', 'db_list_liked_mods', 'db_list_rated_mods', 'db_list_game_masters', 'db_list_my_comments'],
   db_save_mod_file: ['db_get_mod_detail', 'db_list_my_mods', 'db_list_mods', 'db_list_game_masters'],
   db_delete_mod_file: ['db_get_mod_detail', 'db_list_my_mods', 'db_list_mods', 'db_list_game_masters'],
   db_set_mod_permissions: ['db_get_mod_detail'],

@@ -8,7 +8,7 @@ import {
 import {
   Add24Regular, Delete24Regular, Edit24Regular,
   ArrowClockwise24Regular, Cloud24Regular,
-  Comment24Regular,
+  Comment24Regular, CommentMultiple24Regular,
 } from '@fluentui/react-icons'
 import { listMyMods, getModForEdit, getModDetail, deleteMod, deleteModFile, getDeviceId } from '../../services/workshopApi'
 import { reportError } from '../../services/appError'
@@ -17,6 +17,7 @@ import { useAuth } from '../../contexts/useAuth'
 import ModCard from './ModCard'
 import ModDetailPage from './ModDetailPage'
 import { MyDiscussions } from './MyDiscussions'
+import { MyComments } from './MyComments'
 import { ConfirmDialog, ProgressModal, AsyncView, LoginCard, EmptyState, ItemsPerRowControl } from '../../components'
 import { BOTTOM_TOASTER_ID } from '../../components/common/bottomToast'
 import { useGridColumns } from '../../hooks/useGridColumns'
@@ -57,21 +58,26 @@ export function MyMods({ active = true, onDetailOpenChange }) {
   const deviceIdRef = useRef(getDeviceId())
   // 删除结果提示：与讨论区一致的全局右下角 Toaster
   const { dispatchToast } = useToastController(BOTTOM_TOASTER_ID)
-  // 内部 tab：mods（我的模组）/ discussions（我的讨论：发帖+回复 tag 区分）
+  // 内部 tab：mods（我的模组）/ discussions（我的讨论：发帖+回复 tag 区分）/ comments（我评论的：模组评论含楼中楼）
   // 支持从 hash 恢复（删除讨论后回到 我的发帖 时带 ?sub=discussions）
-  const [subTab, setSubTab] = useState(() => (
-    /[?&]sub=discussions\b/.test(window.location.hash) ? 'discussions' : 'mods'
-  ))
+  const [subTab, setSubTab] = useState(() => {
+    const m = window.location.hash.match(/[?&]sub=(discussions|comments)\b/)
+    return m ? m[1] : 'mods'
+  })
   const [mods, setMods] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [showCreatePage, setShowCreatePage] = useState(false)
   const [editingMod, setEditingMod] = useState(null)
   const [detailMod, setDetailMod] = useState(null)
-  // 窄屏：详情页打开时页面要收起顶部 tabs 行（整屏让给详情）
+  // 从「我评论的」进入详情时定位的目标评论（含楼中楼回复）；null 表示普通详情
+  const [detailCommentId, setDetailCommentId] = useState(null)
+  // 「我评论的」只有目标 id，先拉详情再进入（拉取期间先占住页面，避免点了没反应）
+  const [detailLoading, setDetailLoading] = useState(false)
+  // 窄屏：详情页（含「我评论的」拉取详情中）打开时页面要收起顶部 tabs 行（整屏让给详情）
   useEffect(() => {
-    onDetailOpenChange?.(!!detailMod)
-  }, [detailMod, onDetailOpenChange])
+    onDetailOpenChange?.(!!detailMod || detailLoading)
+  }, [detailMod, detailLoading, onDetailOpenChange])
   const [confirmDeleteModId, setConfirmDeleteModId] = useState(null)
   const [deletePercent, setDeletePercent] = useState(0)
   const [deleteStep, setDeleteStep] = useState('')
@@ -128,8 +134,9 @@ export function MyMods({ active = true, onDetailOpenChange }) {
     // 这一层不改 hash：显式入栈并登记重开方式，侧键前进才能重开同一详情
     enterView({
       key: `mymods:${mod.id}`,
-      enter: () => setDetailMod(mod),
+      enter: () => { setDetailCommentId(null); setDetailMod(mod) },
     })
+    setDetailCommentId(null)
     try {
       const res = await getModDetail(mod.id, 'zh', user?.user_id, deviceIdRef.current)
       setDetailMod(res.data?.mod || mod)
@@ -140,6 +147,32 @@ export function MyMods({ active = true, onDetailOpenChange }) {
       })
     } catch {
       setDetailMod(mod)
+    }
+  }
+
+  // 从「我评论的」打开对应模组详情并定位到该评论（楼中楼会展开并滚动到目标回复）
+  const openModComment = async (modId, commentId) => {
+    // 与 handleDetail 同一套入栈方式：不改 hash，侧键前进可重开同一评论定位
+    enterView({
+      key: `mymods:${modId}:comment:${commentId}`,
+      enter: () => { openModComment(modId, commentId) },
+    })
+    setDetailLoading(true)
+    try {
+      const res = await getModDetail(modId, 'zh', user?.user_id, deviceIdRef.current)
+      const mod = res.data?.mod
+      if (!mod) throw new Error(t('discussion.modUnavailable'))
+      setDetailCommentId(commentId)
+      setDetailMod(mod)
+      // 缓存优先：首渲染可能是本地缓存详情，网络刷新完成后替换为最新数据
+      res.revalidate?.then(fresh => {
+        const fm = fresh?.data?.mod
+        if (fm) setDetailMod(prev => (prev && prev.id === fm.id ? fm : prev))
+      })
+    } catch (e) {
+      reportError(e, { title: t('workshop.loadFailed') })
+    } finally {
+      setDetailLoading(false)
     }
   }
 
@@ -224,8 +257,23 @@ export function MyMods({ active = true, onDetailOpenChange }) {
     )
   }
 
+  // 「我评论的」拉取目标模组详情期间，整页让给加载态（与详情页替换整页的层级一致）
+  if (detailLoading) {
+    return <EmptyState title={t('workshop.loading')} />
+  }
+
   if (detailMod) {
-    return <ModDetailPage key={detailMod.id} mod={detailMod} onBack={() => { leaveView(); setDetailMod(null) }} onEdit={handleEdit} onDeleted={() => fetchMods({ force: true })} navActive={active} />
+    return (
+      <ModDetailPage
+        key={detailMod.id}
+        mod={detailMod}
+        onBack={() => { leaveView(); setDetailCommentId(null); setDetailMod(null) }}
+        onEdit={handleEdit}
+        onDeleted={() => fetchMods({ force: true })}
+        scrollToCommentId={detailCommentId}
+        navActive={active}
+      />
+    )
   }
 
   return (
@@ -236,12 +284,13 @@ export function MyMods({ active = true, onDetailOpenChange }) {
           setSubTab(d.value)
           // 同步 hash，刷新后仍停在同一个二级页（不触发 hashchange，避免重复切 tab）
           if (window.location.hash.startsWith('#/workshop/my')) {
-            window.history.replaceState(null, '', d.value === 'discussions' ? '#/workshop/my?sub=discussions' : '#/workshop/my')
+            window.history.replaceState(null, '', d.value === 'mods' ? '#/workshop/my' : `#/workshop/my?sub=${d.value}`)
           }
         }}
       >
         <Tab value="mods" icon={<Cloud24Regular />}>{t('workshop.myMods')}</Tab>
         <Tab value="discussions" icon={<Comment24Regular />}>{t('workshop.myDiscussions')}</Tab>
+        <Tab value="comments" icon={<CommentMultiple24Regular />}>{t('workshop.myComments')}</Tab>
       </TabList>
       {subTab === 'discussions' ? (
         <MyDiscussions
@@ -255,6 +304,13 @@ export function MyMods({ active = true, onDetailOpenChange }) {
               ? `#/discuss/${id}?comment=${commentId}&from=my`
               : `#/discuss/${id}?from=my`
           }}
+        />
+      ) : subTab === 'comments' ? (
+        <MyComments
+          userId={user.user_id}
+          isLoggedIn={isLoggedIn}
+          active={active}
+          onOpenModComment={openModComment}
         />
       ) : (
       <>

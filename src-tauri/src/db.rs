@@ -350,6 +350,12 @@ rpc_command!(db_set_comment_log {
     log_name: Option<String>,
 });
 rpc_command!(db_delete_comment_log { comment_id: u64, author_id: u64 });
+rpc_command!(db_list_my_comments {
+    author_id: u64,
+    lang: Option<String>,
+    page: Option<u64>,
+    page_size: Option<u64>,
+});
 
 // 互动
 rpc_command!(db_like_mod { mod_id: u64, device_id: String });
