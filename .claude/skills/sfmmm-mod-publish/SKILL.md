@@ -20,10 +20,10 @@ sfmmm --json auth whoami                         # 当前登录 uid（本地解 
 sfmmm --json mod check <modkey>                  # mod_key 是否占用
 sfmmm --json mod detail <modkey> --lang zh       # 详情（含 translations/files/user_permissions）
 sfmmm --json mod list --mine --lang zh           # 我的模组
-sfmmm --json mod create --key <k> --lang zh --name <名称> [--desc ...] [--instructions-file <说明.md>] [--category v1] [--original] [--sfm true|false]
-sfmmm --json mod update <modkey> --lang zh [--name ...] [--version 1.2.0] [--instructions-file <说明.md>] [--category ...] [--sfm true|false]
-sfmmm --json mod publish <modkey> --lang zh --source <游戏内目录> [--name ...] [--original true|false] [--sfm true|false] --yes
-sfmmm --json mod publish <modkey> --lang zh --file <zip> --name <名称> [--original true|false] [--sfm true|false] --yes
+sfmmm --json mod create --key <k> --lang zh --name <名称> [--desc ...] [--instructions-file <说明.md>] [--category v1] [--original] [--non-sfm-content]
+sfmmm --json mod update <modkey> --lang zh [--name ...] [--version 1.2.0] [--instructions-file <说明.md>] [--category ...] [--non-sfm-content]
+sfmmm --json mod publish <modkey> --lang zh --source <游戏内目录> [--name ...] [--original true|false] [--non-sfm-content] --yes
+sfmmm --json mod publish <modkey> --lang zh --file <zip> --name <名称> [--original true|false] [--non-sfm-content] --yes
 sfmmm --json mod publish <modkey> --lang zh --file <zip> --instructions-file <说明.md> --yes
 sfmmm --json mod file delete <modkey> --lang zh --yes
 sfmmm --json mod delete <modkey> --yes
@@ -44,7 +44,7 @@ sfmmm -p -m <modkey> ...                         # publish 快捷方式
    - `--source <dir>`（可重复）：游戏目录内的文件或目录，CLI 现场打包。**源文件必须位于游戏目录内的对应层级**：v1 在 `CustomMissions`、v2 在 `CustomMissions2/<mod_key>`、dll 在 `BepInEx/plugins`、composite（组合）在游戏根目录。发布前把构建产物放到正确位置，再调 CLI。
 5. **category 必填正确**：`v1` / `v2` / `dll` / `composite`（组合）。category 错了会让安装后的逐文件校验失败。
 6. **原创标记可选**：`--original true|false`。新建时不传默认为非原创；更新时**不传则保留原值**（不会误清已有的原创标记），只在明确要改时才传。
-6.1 **SFM 内容标记**：`--sfm true|false`。新建时不传默认 `true`（SFM 内容）；更新时不传则保留原值。用户端发布/编辑页默认按 SFM 内容处理，仅当用户明确说明是非 SFM 内容时才传 `false`（GUI 对应勾选「非sfm内容」）。
+6.1 **SFM 内容标记**：默认是 SFM 内容，无需传参。非 SFM 内容加 `--non-sfm-content`（别名 `--nonSfmContent`）；更新时用 `--non-sfm-content=false` 可改回 SFM 内容，不传则保留原值。`mod detail` 返回的 `is_sfm` 字段可查看当前标记。非 SFM 内容会在列表卡片显示「非sfm」标签，并被用户的「仅sfm」筛选排除；用户端发布/编辑页对应勾选「非sfm内容」。仅当用户明确说明是非 SFM 内容时才标记为 `false`。
 7. **写入必须带 `--yes`**：`publish` / `update` / `create` / `delete` 是写操作，不带 `--yes` 时只打印预览并以退出码 2 拒绝。
 8. **详细说明与图片**：长说明优先用 `--instructions-file <md>`（正文里的相对图片路径按该 md 所在目录解析）；`--instructions` 直接传 Markdown 时相对图片按当前工作目录解析。指向本地图片文件的引用（`![](images/a.png)`，支持 png/jpg/jpeg/gif/webp/bmp/avif，单图 ≤20 MiB）会按 GUI 同款图种流程上传图床并替换成 CDN URL，不需要先手动上传。引用的本地图片不存在、为空或超限时会在写入前直接报错。`--desc` 是纯文本简介，不支持图片。新建带图说明时 CLI 会先创建空说明记录拿到 mod_id、上传图片后再补写说明；图片上传失败会保留已创建的记录，修正后可再用 `mod update` 重试。
 

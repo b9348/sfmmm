@@ -296,7 +296,7 @@ pub async fn mod_create(args: &ModCreateArgs, json_mode: bool) -> i32 {
             trans,
             Some(cat),
             Some(args.original),
-            Some(args.sfm.unwrap_or(true)),
+            Some(args.resolved_sfm_content().unwrap_or(true)),
         )
         .await
         {
@@ -324,7 +324,7 @@ pub async fn mod_create(args: &ModCreateArgs, json_mode: bool) -> i32 {
         trans,
         Some(cat.clone()),
         Some(args.original),
-        Some(args.sfm.unwrap_or(true)),
+        Some(args.resolved_sfm_content().unwrap_or(true)),
     )
     .await
     {
@@ -385,7 +385,7 @@ pub async fn mod_create(args: &ModCreateArgs, json_mode: bool) -> i32 {
         Some(cat),
         trans,
         Some(args.original),
-        Some(args.sfm.unwrap_or(true)),
+        Some(args.resolved_sfm_content().unwrap_or(true)),
         Some(args.key.clone()),
         Some(false),
     )
@@ -549,7 +549,7 @@ pub async fn mod_update(args: &ModUpdateArgs, json_mode: bool) -> i32 {
         cat,
         trans,
         args.original,
-        args.sfm,
+        args.resolved_sfm_content(),
         Some(args.modkey.clone()),
         Some(false),
     )
@@ -593,7 +593,7 @@ pub async fn mod_publish(args: &ModPublishArgs, json_mode: bool, is_short: bool)
             "category": args.category,
             "version": args.version,
             "original": args.original,
-            "sfm": args.sfm,
+            "is_sfm": args.resolved_sfm_content(),
             "instructions_file": args.instructions_file,
             "sources": args.sources,
             "files": args.files,
@@ -778,7 +778,7 @@ async fn publish_inner(
             trans,
             Some(cat.to_string()),
             Some(args.original.unwrap_or(false)),
-            Some(args.sfm.unwrap_or(true)),
+            Some(args.resolved_sfm_content().unwrap_or(true)),
         )
         .await?;
         if !res.success {
@@ -811,7 +811,7 @@ async fn publish_inner(
                 Some(cat.to_string()),
                 trans,
                 args.original,
-                args.sfm,
+                args.resolved_sfm_content(),
                 Some(modkey.to_string()),
                 Some(false),
             )
@@ -868,7 +868,7 @@ async fn publish_inner(
             Some(cat.to_string()),
             trans,
             args.original,
-            args.sfm,
+            args.resolved_sfm_content(),
             Some(modkey.to_string()),
             Some(false),
         )

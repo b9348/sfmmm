@@ -121,9 +121,17 @@ pub struct ModCreateArgs {
     pub category: String,
     #[arg(long)]
     pub original: bool,
-    /// 标记为 SFM 内容（true/false，默认 true）
-    #[arg(long, value_name = "TRUE|FALSE")]
-    pub sfm: Option<bool>,
+    /// 标记为非 SFM 内容（默认是 SFM 内容，无需传参）。
+    /// 加 `--non-sfm-content` 标记为非 SFM；更新时用 `--non-sfm-content=false` 改回 SFM，不传则保留原值
+    #[arg(
+        long = "non-sfm-content",
+        visible_alias = "nonSfmContent",
+        value_name = "TRUE|FALSE",
+        num_args = 0..=1,
+        default_missing_value = "true",
+        require_equals = true
+    )]
+    pub non_sfm_content: Option<bool>,
     /// 确认写入（创建模组）
     #[arg(long)]
     pub yes: bool,
@@ -155,9 +163,17 @@ pub struct ModUpdateArgs {
     pub category: Option<String>,
     #[arg(long)]
     pub original: Option<bool>,
-    /// 标记为 SFM 内容（true/false）；更新时不传则保留原值
-    #[arg(long, value_name = "TRUE|FALSE")]
-    pub sfm: Option<bool>,
+    /// 标记为非 SFM 内容（默认是 SFM 内容，无需传参）。
+    /// 加 `--non-sfm-content` 标记为非 SFM；更新时用 `--non-sfm-content=false` 改回 SFM，不传则保留原值
+    #[arg(
+        long = "non-sfm-content",
+        visible_alias = "nonSfmContent",
+        value_name = "TRUE|FALSE",
+        num_args = 0..=1,
+        default_missing_value = "true",
+        require_equals = true
+    )]
+    pub non_sfm_content: Option<bool>,
     /// 确认写入（更新模组）
     #[arg(long)]
     pub yes: bool,
@@ -186,9 +202,17 @@ pub struct ModPublishArgs {
     /// 标记原创（true/false）；更新时不传则保留原值
     #[arg(long, value_name = "TRUE|FALSE")]
     pub original: Option<bool>,
-    /// 标记为 SFM 内容（true/false，新建默认 true）；更新时不传则保留原值
-    #[arg(long, value_name = "TRUE|FALSE")]
-    pub sfm: Option<bool>,
+    /// 标记为非 SFM 内容（默认是 SFM 内容，无需传参）。
+    /// 加 `--non-sfm-content` 标记为非 SFM；更新时用 `--non-sfm-content=false` 改回 SFM，不传则保留原值
+    #[arg(
+        long = "non-sfm-content",
+        visible_alias = "nonSfmContent",
+        value_name = "TRUE|FALSE",
+        num_args = 0..=1,
+        default_missing_value = "true",
+        require_equals = true
+    )]
+    pub non_sfm_content: Option<bool>,
     /// 游戏目录（未指定时从 GUI config.db 读取）
     #[arg(long)]
     pub game_path: Option<String>,
@@ -223,6 +247,28 @@ impl ModPublishArgs {
             (None, None) => Err("缺少模组标识：用位置参数或 -m <modkey> 指定".into()),
         }
     }
+
+    pub fn resolved_sfm_content(&self) -> Option<bool> {
+        resolve_sfm_content(self.non_sfm_content)
+    }
+}
+
+/// 把「非 SFM 内容」标记换算成库里的 `is_sfm`：`true`（非 SFM）→ `false`，`false`（SFM）→ `true`。
+/// 未传返回 None：新建时调用方按默认 `true`（SFM 内容）处理，更新时保留原值。
+fn resolve_sfm_content(non_sfm_content: Option<bool>) -> Option<bool> {
+    non_sfm_content.map(|non_sfm| !non_sfm)
+}
+
+impl ModCreateArgs {
+    pub fn resolved_sfm_content(&self) -> Option<bool> {
+        resolve_sfm_content(self.non_sfm_content)
+    }
+}
+
+impl ModUpdateArgs {
+    pub fn resolved_sfm_content(&self) -> Option<bool> {
+        resolve_sfm_content(self.non_sfm_content)
+    }
 }
 
 #[derive(Debug, clap::Args)]
@@ -253,4 +299,57 @@ pub struct DeleteArgs {
     pub modkey: String,
     #[arg(long)]
     pub yes: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn sfm_content_flag_forms() {
+        let parse = |args: &[&str]| Cli::try_parse_from(args).expect("参数应可解析");
+
+        // 不传：新建默认 SFM（None 由调用方按 true 处理），更新保留原值
+        let cli = parse(&["sfmmm", "mod", "publish", "demo", "--file", "a.zip", "--yes"]);
+        let Command::Mod(m) = cli.command else { unreachable!() };
+        let ModCommand::Publish(a) = m.command else { unreachable!() };
+        assert_eq!(a.resolved_sfm_content(), None);
+
+        // 裸开关：标记为非 SFM（is_sfm=false）
+        let cli = parse(&["sfmmm", "mod", "publish", "demo", "--non-sfm-content", "--yes"]);
+        let Command::Mod(m) = cli.command else { unreachable!() };
+        let ModCommand::Publish(a) = m.command else { unreachable!() };
+        assert_eq!(a.resolved_sfm_content(), Some(false));
+
+        // 别名 --nonSfmContent
+        let cli = parse(&["sfmmm", "mod", "update", "demo", "--nonSfmContent", "--yes"]);
+        let Command::Mod(m) = cli.command else { unreachable!() };
+        let ModCommand::Update(a) = m.command else { unreachable!() };
+        assert_eq!(a.resolved_sfm_content(), Some(false));
+
+        // 裸开关放在位置参数之前不吞掉后续参数
+        let cli = parse(&["sfmmm", "mod", "update", "--non-sfm-content", "demo", "--yes"]);
+        let Command::Mod(m) = cli.command else { unreachable!() };
+        let ModCommand::Update(a) = m.command else { unreachable!() };
+        assert_eq!(a.modkey, "demo");
+        assert_eq!(a.resolved_sfm_content(), Some(false));
+
+        // 显式改回 SFM（is_sfm=true）
+        let cli = parse(&["sfmmm", "mod", "update", "demo", "--non-sfm-content=false", "--yes"]);
+        let Command::Mod(m) = cli.command else { unreachable!() };
+        let ModCommand::Update(a) = m.command else { unreachable!() };
+        assert_eq!(a.resolved_sfm_content(), Some(true));
+
+        let cli = parse(&["sfmmm", "mod", "create", "--key", "k", "--name", "n", "--nonSfmContent=false", "--yes"]);
+        let Command::Mod(m) = cli.command else { unreachable!() };
+        let ModCommand::Create(a) = m.command else { unreachable!() };
+        assert_eq!(a.resolved_sfm_content(), Some(true));
+
+        // 旧的 --sfm-content 写法已移除
+        assert!(Cli::try_parse_from([
+            "sfmmm", "mod", "update", "demo", "--sfm-content", "false", "--yes"
+        ])
+        .is_err());
+    }
 }
