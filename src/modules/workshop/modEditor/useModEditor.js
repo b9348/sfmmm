@@ -110,8 +110,8 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
   const [modKey, setModKey] = useState(isEdit ? (initialMod.mod_key || '') : '')
   const [category, setCategory] = useState(isEdit ? (initialMod.category || 'v1') : 'v1')
   const [isOriginal, setIsOriginal] = useState(isEdit ? !!initialMod.is_original : false)
-  // SFM 内容（必填）：新建默认不勾选，必须由发布者明确确认；编辑沿用库里的值
-  const [isSfm, setIsSfm] = useState(isEdit ? initialMod.is_sfm !== false : false)
+  // SFM 内容标记：默认是 SFM 内容（is_sfm=true）；非 SFM 内容由发布者在页面勾选「非sfm内容」；编辑沿用库里的值
+  const [isSfm, setIsSfm] = useState(isEdit ? initialMod.is_sfm !== false : true)
   const [translations, setTranslations] = useState(() => initial.translations)
   // 异步构建回调里判断语言是否已被删除；直接读 state 会拿到闭包旧值。
   const translationsRef = useRef(translations)
@@ -186,7 +186,7 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
   // 新建：文件选择需要 mod_key 和版本号都已填写
   const version = translations[langList[0]]?.version || ''
   const canSelectFile = !!(modKey.trim() && version.trim())
-  const isFormValid = !!(modKey.trim() && isSfm && Object.values(translations).every(
+  const isFormValid = !!(modKey.trim() && Object.values(translations).every(
     trans => trans.name.trim() && trans.version.trim() && trans.description.trim()
   ))
 
@@ -571,11 +571,6 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
   const handleSubmit = async () => {
     if (!isEdit && !modKey.trim()) {
       setError(t('workshop.modIdEmpty'))
-      return
-    }
-    // 「sfm内容」必填：新建必须勾选；编辑时仅能改模组信息的人需要勾选（仅编辑翻译的人不锁定）
-    if ((!isEdit || canEditModInfo) && !isSfm) {
-      setError(t('workshop.isSfmRequired'))
       return
     }
     setError('')

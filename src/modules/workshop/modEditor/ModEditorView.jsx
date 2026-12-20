@@ -169,8 +169,7 @@ export function ModEditorView({ mode, onClose, editor }) {
 
   // 选择性替换面板把清单删空后禁止保存：前端按钮先拦截，后端 publish 还有一道 EMPTY_MANIFEST
   const patchEmpty = isEdit && Object.keys(emptyPatchLangs || {}).length > 0
-  const submitDisabled = busy || patchEmpty || updateRequired || (isEdit ? (!hasAnyEditPermission || (canEditModInfo && !isSfm)) : !isFormValid)
-  const sfmRequiredMissing = (!isEdit || canEditModInfo) && !isSfm
+  const submitDisabled = busy || patchEmpty || updateRequired || (isEdit ? !hasAnyEditPermission : !isFormValid)
   // 已构建但未保存的补丁包，或面板里尚未构建的草稿：离开页面都会丢，必须显式确认
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false)
   const hasUnsavedPatch = Object.keys(builtPatches || {}).length > 0 || !!hasUnsavedDraft
@@ -282,20 +281,24 @@ export function ModEditorView({ mode, onClose, editor }) {
               label={t('workshop.isOriginalLabel')}
               style={{ whiteSpace: 'nowrap' }}
             />
-            <Checkbox
-              size="small"
-              checked={isSfm}
-              disabled={busy || (isEdit && !canEditModInfo)}
-              onChange={(_, d) => setIsSfm(!!d.checked)}
-              label={<>{t('workshop.isSfmLabel')}<RequiredMark /></>}
-              style={{ whiteSpace: 'nowrap' }}
-            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <Checkbox
+                size="small"
+                checked={!isSfm}
+                disabled={busy || (isEdit && !canEditModInfo)}
+                onChange={(_, d) => setIsSfm(!d.checked)}
+                label={t('workshop.nonSfmLabel')}
+                style={{ whiteSpace: 'nowrap' }}
+              />
+              <Tooltip
+                content={<span style={{ whiteSpace: 'pre-line', display: 'inline-block', maxWidth: 320 }}>{t('workshop.nonSfmTooltip')}</span>}
+                relationship="description"
+                positioning="below-start"
+              >
+                <Info16Regular style={{ color: tokens.colorNeutralForeground3, cursor: 'help', flexShrink: 0 }} tabIndex={0} />
+              </Tooltip>
+            </div>
           </div>
-          {sfmRequiredMissing && (
-            <Text size={200} style={{ color: tokens.colorStatusDangerForeground1 }}>
-              {t('workshop.isSfmRequired')}
-            </Text>
-          )}
         </div>
 
         <div className={styles.formRow}>
