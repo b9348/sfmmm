@@ -4,6 +4,7 @@ import { ImageRegular, ImageOffRegular } from '@fluentui/react-icons'
 import { useTranslation } from 'react-i18next'
 import { cdnUrl } from '../../services/cdnApi'
 import { imageProxyUrl } from '../../services/imageProxy'
+import { getImageSize, rememberImageSize } from '../../utils/imageSizeCache'
 
 const useStyles = makeStyles({
   root: {
@@ -126,7 +127,7 @@ const useStyles = makeStyles({
  * @param {'thumb'} [props.variant] 缩略图变体（内置 33.33% 封顶、100px 占位与封面裁切）
  * @param {boolean} [props.placeholder] 正文占位模式（加载期背后垫 CSS 占位框）
  * @param {string} [props.placeholderRatio] 占位框比例（如 '1600 / 900'，由源码 img 的
- *   width/height 推导）；缺省按 16:9，加载完成后撤销
+ *   width/height 推导）；缺省时若该 src 曾加载过，则复用缓存的自然尺寸预占位
  * @param {string} [props.className] 外层容器类（控制布局与占位尺寸）
  * @param {object} [props.style] 外层容器样式
  * @param {string} [props.loadingClassName] 仅占位期间追加到外层容器的类（覆盖变体默认占位）
@@ -163,6 +164,11 @@ export function ImageWithLoading({
   // 缩略图与占位模式都保留失败占位，链接卡片继续保持原有的失败即隐藏行为
   const showError = status === 'error' && (isThumb || usePlaceholder)
   const showPlaceholder = loading || showError
+  // 正文图片加载前用已知尺寸预占位：显式比例优先，其次复用该 src 上次加载时记下的
+  // 自然尺寸（以 width/height 属性挂到 <img>，小图也不会被拉宽占位）。
+  const cachedSize = usePlaceholder ? getImageSize(src) : null
+  const hasCachedDims = !!cachedSize && imgProps.width == null && imgProps.height == null
+  const hasSizedPlaceholder = !!placeholderRatio || hasCachedDims
 
   // 展示域名改写：镜像启用时把原始图床域名换成加速域名（下载类 URL 由 Rust 端改写）；
   // 再交给本地图种代理：直链只显示封面，代理按 APP15 取真实图片。
@@ -173,6 +179,10 @@ export function ImageWithLoading({
   const displaySrc = useProxy ? proxiedSrc : directSrc
 
   const handleLoad = (e) => {
+    const img = e?.currentTarget || imgRef.current
+    if (img?.naturalWidth > 0 && img?.naturalHeight > 0) {
+      rememberImageSize(src, img.naturalWidth, img.naturalHeight)
+    }
     setState({ src, status: 'loaded' })
     onLoad?.(e)
   }
@@ -189,15 +199,25 @@ export function ImageWithLoading({
   useLayoutEffect(() => {
     const img = imgRef.current
     if (!src || !img || !img.complete) return
-    setState({ src, status: img.naturalWidth > 0 ? 'loaded' : 'error' })
+    const ok = img.naturalWidth > 0
+    if (ok) rememberImageSize(src, img.naturalWidth, img.naturalHeight)
+    setState({ src, status: ok ? 'loaded' : 'error' })
   }, [src, loading, displaySrc])
 
   if (!src) return null
 
   // 占位期用 aspect-ratio 预占高度（图片拿到真实尺寸后会被它自己撑开，占比只是下限）。
-  // 已知真实比例时用它，加载完成后连一点高度变化都不会有。
-  const wrapStyle = usePlaceholder && loading && placeholderRatio
-    ? { ...style, aspectRatio: placeholderRatio }
+  // 有缓存尺寸时加载期交给 <img> 的 width/height 属性（小图按自身宽度渲染，不会被
+  // 70% 容器宽度换算出的高度拉高），只在加载失败时用比例撑起错误占位；
+  // 没有缓存尺寸时才退回源码里的 width/height 推导比例，两者都没有则用 120px 兜底。
+  const wrapRatio = hasCachedDims
+    ? `${cachedSize.w} / ${cachedSize.h}`
+    : (usePlaceholder ? placeholderRatio : undefined)
+  const wrapUsesRatio = usePlaceholder && !!wrapRatio && (
+    hasCachedDims ? showError : (loading || showError)
+  )
+  const wrapStyle = wrapUsesRatio
+    ? { ...style, aspectRatio: wrapRatio }
     : style
 
   return (
@@ -210,7 +230,7 @@ export function ImageWithLoading({
         showPlaceholder && (
           loadingClassName
           || (isThumb && styles.thumbWrapLoading)
-          || (usePlaceholder && styles.placeholderWrapLoading)
+          || (usePlaceholder && !hasSizedPlaceholder && styles.placeholderWrapLoading)
         ),
       )}
       style={wrapStyle}
@@ -230,6 +250,7 @@ export function ImageWithLoading({
           imgClassName,
         )}
         style={imgStyle}
+        {...(hasCachedDims ? { width: cachedSize.w, height: cachedSize.h } : null)}
         onLoad={handleLoad}
         onError={handleError}
         {...imgProps}

@@ -17,6 +17,7 @@ import { inspectGameLog, uploadGameLog, deleteGameLog, MAX_GAME_LOG_BYTES, GAME_
 import { uploadBlobViaTempFile } from '../../services/imgbedUpload'
 import { openExternalUrl } from '../../utils/externalLinks'
 import { formatBytes } from '../../utils/formatSpeed'
+import { anchorElementInView } from '../../utils/scrollAnchor'
 import { useAuth } from '../../contexts/useAuth'
 import { MarkdownContent, MarkdownEditor } from '../../components/common/RichTextEditor'
 import { splitReplyMention } from '../../utils/replyMention'
@@ -520,19 +521,27 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
   useEffect(() => {
     if (!scrollToCommentId || !api.locate || !ordersLoaded || locateTriedRef.current) return
     locateTriedRef.current = true
+    let cancelled = false
     // 偏好恢复完成后按最终口径发起，保证定位页码与首屏列表一致；
     // 口径随 locateInfo 携带，后续推进/续传均锁定该口径
     api.locate({ comment_id: scrollToCommentId, top_sort_order: sortOrder, reply_order: replyOrder })
       .then((res) => {
-        if (res?.data) setLocateInfo({ ...res.data, top_sort_order: sortOrder, reply_order: replyOrder })
+        if (cancelled || !res?.data) return
+        setLocateInfo({
+          ...res.data,
+          forCommentId: scrollToCommentId,
+          top_sort_order: sortOrder,
+          reply_order: replyOrder,
+        })
       })
       .catch(() => { /* 定位失败（评论已删等）：退化为原有 DOM 滚动 */ })
+    return () => { cancelled = true }
   }, [scrollToCommentId, api, ordersLoaded, sortOrder, replyOrder])
 
   // 定位推进：确保目标评论所在一楼在当前页、楼中楼已展开且分页已覆盖到目标回复；
   // 元素进入 DOM 后由下方滚动 effect 完成滚动与高亮
   useEffect(() => {
-    if (!scrollToCommentId || !locateInfo || loading || locatedRef.current || locateGaveUpRef.current) return
+    if (!scrollToCommentId || !locateInfo || locateInfo.forCommentId !== scrollToCommentId || loading || locatedRef.current || locateGaveUpRef.current) return
     // 用户已手动切换排序口径：放弃推进，避免把列表拉回 locate 时的旧口径
     if (sortOrder !== locateInfo.top_sort_order || replyOrder !== locateInfo.reply_order) {
       locateGaveUpRef.current = true
@@ -620,7 +629,24 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
 
   // 滚动到指定评论/回复
   const scrollTimerRef = useRef(null)
-  useEffect(() => {
+  // 当前锚定会话的清理函数：目标切换或组件卸载时停止
+  const anchorCleanupRef = useRef(null)
+  // 定位目标切换（如同帖内跳到另一层楼）或组件卸载：停止上一轮锚定会话，
+  // 并复位上一轮 locate 结果与完成标记，让新目标从零开始定位
+  useLayoutEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 外部定位目标变化时在布局阶段同步复位
+    setLocateInfo(null)
+    locatedRef.current = false
+    locateTriedRef.current = false
+    locateGaveUpRef.current = false
+    return () => {
+      anchorCleanupRef.current?.()
+      anchorCleanupRef.current = null
+    }
+  }, [scrollToCommentId])
+
+  // 滚动到指定评论/回复（layout 阶段执行：目标一进入 DOM，绘制前就落在正确位置）
+  useLayoutEffect(() => {
     // 目标已定位并滚动过：此后 comments/replyState 的任何变化（展开/折叠楼中楼、翻页、
     // 缓存刷新等）都不应再把视口拉回目标，否则会打断用户正在浏览的内容
     if (!scrollToCommentId || loading || locatedRef.current) return
@@ -629,7 +655,11 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       const el = document.getElementById(`comment-${scrollToCommentId}`) || document.getElementById(`reply-${scrollToCommentId}`)
       if (el) {
         locatedRef.current = true
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        // 图片/异步内容可能在此后才加载完成并改变高度，一次性 scrollIntoView 会被后续
+        // 排版变化顶偏（目标前多张高度不一的图片尤其明显）。这里持续锚定目标位置，
+        // 直到前置图片全部加载、版面稳定，或用户主动接管滚动。
+        anchorCleanupRef.current?.()
+        anchorCleanupRef.current = anchorElementInView(el)
         el.style.transition = 'background-color 1s ease'
         el.style.backgroundColor = tokens.colorBrandBackground2Hover
         setTimeout(() => { el.style.backgroundColor = '' }, 2000)
