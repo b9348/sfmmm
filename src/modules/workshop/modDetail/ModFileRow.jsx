@@ -12,7 +12,7 @@ import { FileRow, DownloadProgress } from '../../../components'
 import { cdnUrl } from '../../../services/cdnApi'
 import { copyText } from '../../../services/mdmApi'
 import { localizeError } from '../../../services/appError'
-import { compareSemver, normalizeManifestFiles, openDirHighlightItems } from './modFileUtils'
+import { compareSemver, normalizeManifestFiles } from './modFileUtils'
 import { usePlatform } from '../../../hooks/usePlatform'
 
 const useStyles = makeStyles({
@@ -73,6 +73,7 @@ export function ModFileRow({
   hasInstallRecord,
   installedDir,
   installedFiles,
+  installedHighlightItems,
   uninstalling,
   installBlocked,
   onInstall,
@@ -89,6 +90,7 @@ export function ModFileRow({
   // 全部不出现，改由一行说明引导回 PC 端
   const { isMobile } = usePlatform()
   // 「查看文件列表」只展示文件：目录条目（末尾 /）与安装根前缀都在这里归一掉
+  // （dll/v1 是安装目标目录，v2 是 CustomMissions2/<mod_key>，composite 是游戏根）
   const previewFiles = normalizeManifestFiles(file.manifest, category, modKey)
   // 下载直链按当前生效线路改写（设置里启用 CDN 加速时换成加速域名）
   const downloadUrl = file.file_url ? cdnUrl(file.file_url) : ''
@@ -280,7 +282,7 @@ export function ModFileRow({
               onClick={(e) => {
                 e.stopPropagation()
                 if (installedDir) {
-                  onOpenFolder(installedDir, openDirHighlightItems(installedFiles))
+                  onOpenFolder(installedDir, installedHighlightItems)
                 }
               }}
             >

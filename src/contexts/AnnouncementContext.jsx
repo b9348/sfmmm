@@ -60,7 +60,7 @@ export function AnnouncementProvider({ children }) {
   const refreshRef = useRef(null)
   const scheduleRefreshRef = useRef(null)
 
-  const dispatchToast = useToastController(ANNOUNCEMENT_TOASTER_ID)
+  const { dispatchToast } = useToastController(ANNOUNCEMENT_TOASTER_ID)
 
   const markRead = useCallback(async (id) => {
     const numericId = Number(id)
@@ -291,7 +291,7 @@ export function AnnouncementProvider({ children }) {
     if (pending.length) toastBatchItemsRef.current = items
     for (const item of pending) {
       shown.add(item.id)
-      bestEffort(() => {
+      void bestEffort(() => {
         dispatchToast(
           <Toast>
             <ToastTitle>{item.title}</ToastTitle>
@@ -299,8 +299,9 @@ export function AnnouncementProvider({ children }) {
           </Toast>,
           { intent: 'info', timeout: TOAST_TIMEOUT_MS },
         )
+        // 派发成功后再落已读，避免异常被 bestEffort 吞掉后仍永久压掉该公告
+        return markRead(item.id)
       }, '派发公告 Toast')
-      markRead(item.id)
     }
   }, [items, readIds, dispatchToast, markRead])
 

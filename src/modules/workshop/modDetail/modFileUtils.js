@@ -88,24 +88,44 @@ function normalizeManifestEntryPath(raw, category, modKey) {
 }
 
 /**
- * 「查看文件列表」用：归一后只保留文件条目。
+ * 「查看文件列表」用：归一后只保留「相对安装根」的文件条目（dll / v1 为安装
+ * 目标目录，v2 为 CustomMissions2/<mod_key>，composite 为游戏根）。
  * 目录条目（末尾 `/`）只是压缩包结构，不参与文件匹配，也不在文件列表里重复展示。
+ * dll 安装端会把条目平铺到 BepInEx/plugins 根目录（只取 basename），这里同样
+ * 只保留文件名，保证列表里展示的就是实际落盘的文件名。
  */
 export function normalizeManifestFiles(raw, category, modKey) {
   return parseManifest(raw)
     .map(p => normalizeManifestEntryPath(p, category, modKey))
     .filter(p => p && !p.endsWith('/'))
+    .map(p => (category === 'dll' ? p.split('/').pop() : p))
 }
 
-// 打开目录时的高亮项：manifest 路径可能带子目录前缀（作者上传的是文件夹，如
-// "上级--长--.../01.json"），而 Windows 资源管理器只显示 installedDir 的【直接子项】，
-// 深层文件在当前视图中不可见、无法高亮。故取每项第一段并去重——文件夹型 mod 高亮
-// 文件夹本身，平铺的单/多文件高亮文件名，保证高亮目标在视图中可见、可被选中。
-export function openDirHighlightItems(files) {
+/**
+ * 打开目录时的高亮项：files 是相对 base 的文件列表，dirSegments 是即将打开的
+ * 目录相对同一 base 的路径段（[] 表示 base 本身）。非 composite 的 base 是安装
+ * 根（files 本来就相对安装根）；composite 的 base 是游戏根，收窄到首文件父目录
+ * 时传入该父目录的路径段（如 ['BepInEx','plugins','CosplayShop']）。
+ * Windows 资源管理器只显示打开目录的【直接子项】，深层文件在当前视图中不可见、
+ * 无法高亮，故只取位于该目录下的第一段并去重——文件夹型 mod 高亮文件夹本身，
+ * 平铺的单/多文件高亮文件名，保证高亮目标在视图中可见、可被选中。
+ */
+export function openDirHighlightItems(files, dirSegments = []) {
+  const prefix = (dirSegments || []).map(seg => String(seg).toLowerCase())
   const seen = new Set()
   const items = []
   for (const f of files || []) {
-    const first = String(f).split(/[/\\]/)[0]
+    const segs = String(f || '').split(/[/\\]/).filter(Boolean)
+    if (segs.length <= prefix.length) continue
+    let inDir = true
+    for (let i = 0; i < prefix.length; i += 1) {
+      if (segs[i].toLowerCase() !== prefix[i]) {
+        inDir = false
+        break
+      }
+    }
+    if (!inDir) continue
+    const first = segs[prefix.length]
     if (first && !seen.has(first)) {
       seen.add(first)
       items.push(first)

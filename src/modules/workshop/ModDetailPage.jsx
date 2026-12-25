@@ -322,6 +322,9 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   const [archiveInfo, setArchiveInfo] = useState(null)
   const [installedDir, setInstalledDir] = useState('')
   const [installedFiles, setInstalledFiles] = useState([])
+  // 打开 installedDir 时要高亮的直接子项（相对 installedDir），与展示用的
+  // installedFiles（dll/v1/v2 相对安装根，composite 相对游戏根）分开维护
+  const [installedHighlightItems, setInstalledHighlightItems] = useState([])
   const [installedByLang, setInstalledByLang] = useState({})
   const [isInstalled, setIsInstalled] = useState(false)
   // 只要 SQLite 里还有安装记录就算「退订可用」，与文件是否仍在磁盘无关。
@@ -586,6 +589,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
           setIsInstalled(false)
           setInstalledDir('')
           setInstalledFiles([])
+          setInstalledHighlightItems([])
           emitModInstallChanged(mod.mod_key)
           return
         }
@@ -641,14 +645,16 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         if (verified.length > 0) {
           setIsInstalled(true)
           const manifest = verified[0].manifest || rows[0]?.manifest || ''
-          // 与工坊预览同一套归一化口径：剥安装根前缀、丢目录条目。历史记录带
-          // 前缀（如 "CustomMissions/xxx.json"）时也能显示相对安装根的路径，
-          // 高亮项基于归一化后的列表计算，不会指向不存在的首段子项。
+          // 与工坊预览同一套归一化口径：剥掉安装根前缀、丢目录条目（dll/v1/v2
+          // 显示相对各自安装根的文件，composite 显示相对游戏根的完整路径）。
+          // 历史记录带前缀（如 "CustomMissions/xxx.json"）时也能正确归一。
           const fileList = normalizeManifestFiles(manifest, category, mod.mod_key)
           setInstalledFiles(fileList)
           if (base) {
-            const category = rows[0]?.category || 'v1'
             let targetDir
+            // 高亮项相对即将打开的 targetDir：非 composite 的 fileList 本就相对
+            // 安装根（dirSegments=[]）；composite 收窄后传入首文件父目录路径段
+            let openDirSegments = []
             if (category === 'v2') {
               targetDir = `${base}\\CustomMissions2\\${mod.mod_key}`
             } else if (category === 'dll') {
@@ -659,31 +665,28 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
               const firstPath = fileList[0] || ''
               const segments = firstPath.split('/')
               if (segments.length > 1) {
-                const topDirSegs = segments.slice(0, -1)
-                targetDir = `${base}\\${topDirSegs.join('\\')}`
-                // installedFiles（manifest 是相对游戏根的路径）需转换为相对收窄后
-                // targetDir 的路径，使 open_folder 的 path.join(item) 解析到真实文件
-                setInstalledFiles(fileList.map(f => {
-                  const segs = f.split('/')
-                  return segs.length > topDirSegs.length
-                    ? segs.slice(topDirSegs.length).join('\\')
-                    : f.replace(/\//g, '\\')
-                }))
+                openDirSegments = segments.slice(0, -1)
+                targetDir = `${base}\\${openDirSegments.join('\\')}`
               } else {
-                // 第一项是根级文件（单段路径）：targetDir 保持游戏根，files 保持相对游戏根
+                // 第一项是根级文件（单段路径）：targetDir 保持游戏根
                 targetDir = base
               }
             } else {
               targetDir = `${base}\\CustomMissions`
             }
             setInstalledDir(targetDir)
+            // 只高亮位于打开目录下的直接子项：composite 的其它顶层路径不在该目录
+            // 视图里，不参与高亮，避免指向目录外不存在的子项
+            setInstalledHighlightItems(openDirHighlightItems(fileList, openDirSegments))
           } else {
             setInstalledDir('')
+            setInstalledHighlightItems([])
           }
         } else {
           setIsInstalled(false)
           setInstalledDir('')
           setInstalledFiles([])
+          setInstalledHighlightItems([])
         }
       } catch (e) {
         console.warn('[ModDetailPage] 查询安装状态失败:', e)
@@ -1011,6 +1014,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
       setInstalledDir('')
       setInstalledByLang({})
       setInstalledFiles([])
+      setInstalledHighlightItems([])
       await reloadInstalled()
       // 进度状态由全局下载中心持有（按 mod_key 自动过滤），退订无需清理：
       // 该 mod 若无进行中的任务，中心里本来就没有它的条目
@@ -1357,6 +1361,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
                 hasInstallRecord={hasInstallRecord}
                 installedDir={installedDir}
                 installedFiles={installedFiles}
+                installedHighlightItems={installedHighlightItems}
                 uninstalling={uninstalling}
                 installBlocked={gate.status === 'blocked'}
                 onInstall={handleInstall}
@@ -1401,7 +1406,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
             <Text>
               {t('workshop.installSuccess')}{installedDir}
             </Text>
-            <Button size="small" appearance="subtle" style={{ marginLeft: '8px' }} onClick={() => handleOpenFolder(installedDir, openDirHighlightItems(installedFiles))}>
+            <Button size="small" appearance="subtle" style={{ marginLeft: '8px' }} onClick={() => handleOpenFolder(installedDir, installedHighlightItems)}>
               {t('workshop.openDir')}
             </Button>
           </NoticeBar>
