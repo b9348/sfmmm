@@ -1,4 +1,34 @@
 export { compareSemver } from '../../../utils/version'
+import { compareSemver } from '../../../utils/version'
+
+/**
+ * 详情页版本行主按钮的状态（文案 key + 外观）。
+ *
+ * - 正在安装：安装中...（outline）
+ * - 已安装（磁盘校验通过）或仍有 SQLite 安装记录，且记录版本落后于该文件版本：
+ *   更新（primary）。磁盘文件被移动/删除/禁用时 `installed` 为空，但列表卡片
+ *   仍显示可升级，此时不能退回「安装」；
+ * - 已安装（磁盘校验通过）且不落后：已安装, 重新安装（outline）；
+ * - 其余：安装（primary）。
+ *
+ * @param {object} args
+ * @param {boolean} args.installing 当前行是否正在安装
+ * @param {{installed_version?:string}|undefined} args.installed 磁盘校验通过的安装记录
+ * @param {{installed_version?:string}|undefined} args.installRecord SQLite 原始安装记录
+ * @param {string} args.version 该文件行发布的版本
+ * @returns {{labelKey:string, appearance:'primary'|'outline'}}
+ */
+export function resolveInstallAction({ installing, installed, installRecord, version }) {
+  if (installing) return { labelKey: 'workshop.installing', appearance: 'outline' }
+  const recordedVersion = String(
+    installed?.installed_version ?? installRecord?.installed_version ?? '',
+  ).trim()
+  if (recordedVersion && compareSemver(recordedVersion, version) < 0) {
+    return { labelKey: 'workshop.update', appearance: 'primary' }
+  }
+  if (installed) return { labelKey: 'workshop.reinstall', appearance: 'outline' }
+  return { labelKey: 'workshop.install', appearance: 'primary' }
+}
 
 /**
  * 保存 meta 时实际写库的翻译版本：以「这次真正发布出去的版本」为准。

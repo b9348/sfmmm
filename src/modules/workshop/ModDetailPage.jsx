@@ -326,6 +326,10 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   // installedFiles（dll/v1/v2 相对安装根，composite 相对游戏根）分开维护
   const [installedHighlightItems, setInstalledHighlightItems] = useState([])
   const [installedByLang, setInstalledByLang] = useState({})
+  // SQLite 里按语言的原始安装记录（不经磁盘文件校验）：磁盘文件被移动/删除/禁用后
+  // installedByLang 会为空，但记录仍在、列表卡片也仍提示可升级。主按钮的「更新」
+  // 文案必须依据这份记录判断，不能因为文件校验失败退回「安装」。
+  const [installRecordsByLang, setInstallRecordsByLang] = useState({})
   const [isInstalled, setIsInstalled] = useState(false)
   // 只要 SQLite 里还有安装记录就算「退订可用」，与文件是否仍在磁盘无关。
   // isInstalled 走的是逐文件校验：游戏目录被改、文件被手动删除/改名后，
@@ -586,6 +590,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
             version: subscribedRow.installed_version || '',
           })
           setInstalledByLang({})
+          setInstallRecordsByLang({})
           setIsInstalled(false)
           setInstalledDir('')
           setInstalledFiles([])
@@ -616,6 +621,9 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
             })
           }
         }
+        // 原始记录留一份给版本行判断按钮语义（更新 / 重新安装 / 安装），
+        // 不随下面的磁盘校验结果清空
+        setInstallRecordsByLang(byLang)
         // 安装记录只是缓存：用当前游戏目录校验 manifest 中的文件是否仍在磁盘上。
         // 切换游戏目录、手动删除或改名后，详情页不能再误报「安装成功」。
         // 路径规则（v1/v2/dll/composite）统一交给后端 install_files_present 处理。
@@ -799,10 +807,10 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
         displayName: mod.display_name,
         description: mod.description,
         translations: mod.translations,
-        // 已安装时按钮语义是"重新安装/更新"——用户明确要求覆盖重装，必须跳过后端去重。
+        // 已安装/有安装记录时按钮语义是"重新安装/更新"——用户明确要求覆盖重装，必须跳过后端去重。
         // 去重只看磁盘文件是否存在，发现不了"文件被删错/被改坏但同名文件还在"的情况，
         // 仅凭它会让重装按钮在文件完好时变成空操作。
-        force: !!installedByLang[file.lang_code],
+        force: !!(installedByLang[file.lang_code] || installRecordsByLang[file.lang_code]),
         approvedOverwrite,
       })
       // 命中后端去重（deduplicated=true）：旧任务已 done 且后端确认文件在，
@@ -1013,6 +1021,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
       setConfirmUninstall(false)
       setInstalledDir('')
       setInstalledByLang({})
+      setInstallRecordsByLang({})
       setInstalledFiles([])
       setInstalledHighlightItems([])
       await reloadInstalled()
@@ -1354,6 +1363,7 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
                 category={mod.category}
                 modKey={mod.mod_key}
                 installed={installedByLang[f.lang_code]}
+                installRecord={installRecordsByLang[f.lang_code]}
                 installing={installingLang === f.lang_code}
                 subscribeProgress={subscribeProgress[f.lang_code]}
                 archiveProgress={archiveProgress[f.lang_code]}

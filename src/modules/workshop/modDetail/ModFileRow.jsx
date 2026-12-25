@@ -12,7 +12,7 @@ import { FileRow, DownloadProgress } from '../../../components'
 import { cdnUrl } from '../../../services/cdnApi'
 import { copyText } from '../../../services/mdmApi'
 import { localizeError } from '../../../services/appError'
-import { compareSemver, normalizeManifestFiles } from './modFileUtils'
+import { normalizeManifestFiles, resolveInstallAction } from './modFileUtils'
 import { usePlatform } from '../../../hooks/usePlatform'
 
 const useStyles = makeStyles({
@@ -66,6 +66,7 @@ export function ModFileRow({
   category,
   modKey,
   installed,
+  installRecord,
   installing,
   subscribeProgress,
   archiveProgress,
@@ -95,13 +96,12 @@ export function ModFileRow({
   // 下载直链按当前生效线路改写（设置里启用 CDN 加速时换成加速域名）
   const downloadUrl = file.file_url ? cdnUrl(file.file_url) : ''
 
-  const installAppearance = installing
-    ? 'outline'
-    : installed
-      ? compareSemver(installed.installed_version, file.version) < 0
-        ? 'primary'
-        : 'outline'
-      : 'primary'
+  const installAction = resolveInstallAction({
+    installing,
+    installed,
+    installRecord,
+    version: file.version,
+  })
 
   return (
     <FileRow
@@ -143,20 +143,14 @@ export function ModFileRow({
         <Button
           size="small"
           icon={<ArrowDownload24Regular />}
-          appearance={installAppearance}
+          appearance={installAction.appearance}
           disabled={installing || !!subscribeProgress || installBlocked}
           onClick={(e) => {
             e.stopPropagation()
             onInstall(file)
           }}
         >
-          {installing
-            ? t('workshop.installing')
-            : installed
-              ? compareSemver(installed.installed_version, file.version) < 0
-                ? t('workshop.update')
-                : t('workshop.reinstall')
-              : t('workshop.install')}
+          {t(installAction.labelKey)}
         </Button>
         {/* 仅下载：把原始压缩包存到游戏根目录 sfmmmDownloads，不安装 */}
         <Button
