@@ -1151,7 +1151,12 @@
     "cancelled": "Cancelled"
   },
   "announcement": {
-    "ack": "Don't remind me again"
+    "ack": "Don't remind me again",
+    "bannerLabel": "Announcement",
+    "prev": "Previous",
+    "next": "Next",
+    "close": "Dismiss announcement",
+    "progress": "{{current}} of {{total}}"
   },
   "legacyAccount": {
     "title": "Legacy account detected",

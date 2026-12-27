@@ -1151,7 +1151,12 @@
     "cancelled": "已取消"
   },
   "announcement": {
-    "ack": "不再提醒"
+    "ack": "不再提醒",
+    "bannerLabel": "公告",
+    "prev": "上一条",
+    "next": "下一条",
+    "close": "关闭公告",
+    "progress": "第 {{current}} 条，共 {{total}} 条"
   },
   "legacyAccount": {
     "title": "检测到旧版账号",

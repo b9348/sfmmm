@@ -35,7 +35,8 @@ function isLive(item, nowServerMs) {
  *
  * 已读/已展示按设备记录在 SQLite（`announcement_reads`）：
  * - modal：未点「不再提醒」就每次启动都弹；在线发布时立即弹，已有弹窗则排队。
- * - banner：首次实际渲染时自动记录，之后永久不再展示。
+ * - banner：按优先级组成横幅轮播；每条首次实际展示时自动记录，之后永久不再展示；
+ *   同一会话内切走过的横幅保留在轮播里，点关闭仅隐藏当前这批（新发布的未读横幅仍会出现）。
  * - toast：首次派发时自动记录，之后永久不再提示。
  *
  * 服务端只广播 `scope='announcements'` 的失效信号，正文始终由普通 RPC 重拉。
@@ -44,7 +45,8 @@ export function AnnouncementProvider({ children }) {
   const [readIds, setReadIds] = useState(null)
   const [items, setItems] = useState([])
   const [currentModal, setCurrentModal] = useState(null)
-  const [banner, setBanner] = useState(null)
+  const [banners, setBanners] = useState([])
+  const [dismissedBannerIds, setDismissedBannerIds] = useState(() => new Set())
 
   const mountedRef = useRef(true)
   const readIdsRef = useRef(new Set())
@@ -252,7 +254,9 @@ export function AnnouncementProvider({ children }) {
     if (candidates.length) setCurrentModal(candidates[0])
   }, [items, readIds, currentModal])
 
-  // 横幅：同一时刻只显示优先级最高的一条；当前横幅自动记录后仍保持可见，下次启动轮到下一条。
+  // 横幅轮播：本次启动展示所有未读的横幅公告（按 priority/published/id 排序）；
+  // 某条展示后被写入已读，但同一会话内仍保留在轮播里，方便来回切换查看。
+  // 已点关闭的横幅只在本会话隐藏：本次未看过的其它横幅下次启动仍会出现，新发布的未读横幅会立即加入。
   useEffect(() => {
     if (!readIds) return
     const nowServerMs = Date.now() + serverOffsetRef.current
@@ -260,17 +264,16 @@ export function AnnouncementProvider({ children }) {
       .filter((item) => item.display_type === 'banner' && isLive(item, nowServerMs))
       .sort(sortAnnouncements)
 
-    if (banner) {
-      const current = activeBanners.find((item) => item.id === banner.id)
-      if (current) {
-        if (current !== banner) setBanner(current)
-        return
-      }
-    }
-
-    const next = activeBanners.find((item) => !readIds.has(item.id)) || null
-    setBanner(next)
-  }, [items, readIds, banner])
+    setBanners((prev) => {
+      const prevIds = new Set(prev.map((item) => item.id))
+      const next = activeBanners.filter((item) => (
+        (!readIds.has(item.id) || prevIds.has(item.id))
+        && !dismissedBannerIds.has(item.id)
+      ))
+      if (next.length === prev.length && next.every((item, i) => item === prev[i])) return prev
+      return next
+    })
+  }, [items, readIds, dismissedBannerIds])
 
   // Toast：首次派发即写本机已读，之后永久不再提示；每次最多 3 条未展示的。
   useEffect(() => {
@@ -319,13 +322,25 @@ export function AnnouncementProvider({ children }) {
     markRead(numericId)
   }, [markRead])
 
+  // 关闭当前这批横幅：本会话不再显示它们（其中未看过的仍算未读，下次启动再展示）。
+  const dismissBanners = useCallback(() => {
+    if (!banners.length) return
+    setDismissedBannerIds((prev) => {
+      const next = new Set(prev)
+      for (const item of banners) next.add(item.id)
+      return next
+    })
+    setBanners([])
+  }, [banners])
+
   const value = useMemo(() => ({
     currentModal,
-    banner,
+    banners,
     acknowledgeModal,
     markBannerShown,
+    dismissBanners,
     refresh,
-  }), [currentModal, banner, acknowledgeModal, markBannerShown, refresh])
+  }), [currentModal, banners, acknowledgeModal, markBannerShown, dismissBanners, refresh])
 
   return (
     <AnnouncementContext.Provider value={value}>

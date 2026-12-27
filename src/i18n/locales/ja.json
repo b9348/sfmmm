@@ -1151,7 +1151,12 @@
     "cancelled": "キャンセル済み"
   },
   "announcement": {
-    "ack": "今後表示しない"
+    "ack": "今後表示しない",
+    "bannerLabel": "お知らせ",
+    "prev": "前へ",
+    "next": "次へ",
+    "close": "お知らせを閉じる",
+    "progress": "{{current}} / {{total}} 件"
   },
   "legacyAccount": {
     "title": "旧版アカウントを検出",
