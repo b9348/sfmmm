@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.2.62"
+version = "1.2.63"
 description = "A Tauri App"
 authors = ["you"]
 license = ""
@@ -103,6 +103,12 @@ tauri-plugin-single-instance = "~2.5"
 # 原始头，即使 set_encrypt_header(true)；单文件包会因此暴露文件名。这里用 vendored
 # 版本修掉该分支，打包与迁移 CLI 必须走同一份实现。
 sevenz-rust = { path = "../vendor/sevenz-rust" }
+# tao 0.37.2（tauri 2.12.x 固定依赖的版本）Windows 事件循环有个 assert：
+# 线程事件窗口的 WM_PAINT 在 flush redraw 期间被输入法/文本服务的嵌套消息循环重入时
+# `assert!(flush_paint_messages(...))` 会直接让主线程 panic 闪退。上游 tao 0.38.0 才修
+# （tauri 2.13 起才换到 tao 0.38，本项目仍锁 2.12.x），这里用 vendored 0.37.2 把该 assert
+# 换成与 0.38.0 相同的 warn 并跳过本次 re-entrant flush，其余代码保持原版。
+tao = { path = "../vendor/tao" }
 
 [profile.dev]
 incremental = false
