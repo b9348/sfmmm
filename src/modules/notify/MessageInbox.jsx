@@ -20,6 +20,7 @@ import { useAuth } from '../../contexts/useAuth'
 import { useNotification } from '../../contexts/NotificationContext'
 import { getMyMessages, markMessageRead } from '../../services/workshopApi'
 import { EmptyState, Pagination, FloatingActions } from '../../components'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const PAGE_SIZE = 20
 
@@ -124,6 +125,8 @@ function MessageInbox({ visible = true }) {
   const [detail, setDetail] = useState(null)
   const [markingAll, setMarkingAll] = useState(false)
   const prevSeq = useRef(notifySeq)
+  // 返回键/鼠标侧键：站内信正文弹窗打开时先关弹窗
+  useMouseBackButton(() => setDetail(null), { active: !!detail })
 
   const fetchMessages = useCallback(async () => {
     if (!isLoggedIn || !user) return

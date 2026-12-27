@@ -24,6 +24,12 @@ import { useGridColumns } from '../../hooks/useGridColumns'
 import { usePersistedNumber } from '../../hooks/usePersistedNumber'
 import { useHoverPrefetch } from '../../hooks/useHoverPrefetch'
 import { Pagination, AsyncView, LoginDialog, FloatingActions, EmptyState, OfflineCacheNotice, ListToolbar } from '../../components'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
+
+function hashMatchesDiscussion(hash, id) {
+  const m = String(hash || '').match(/^#\/discuss\/(\d+)/)
+  return !!m && parseInt(m[1], 10) === Number(id)
+}
 
 const useStyles = makeStyles({
   root: {
@@ -142,6 +148,9 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
   // 避免旧请求的网络刷新覆盖用户已切换到的其他详情
   const detailIdRef = useRef(null)
   useEffect(() => { detailIdRef.current = detail?.id ?? null }, [detail])
+  // 详情打开请求序号：每次发起打开/取消/关闭都自增，迟到响应据此丢弃，
+  // 避免用户已按返回退回列表后，慢请求回来又把详情页面盖回来
+  const detailOpenSeqRef = useRef(0)
   // 窄屏：讨论详情覆盖层打开时页面要收起顶部 tabs 行（整屏让给详情）
   useEffect(() => {
     onDetailOpenChange?.(!!detail)
@@ -316,10 +325,14 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
     }
     if (!keepCurrent) clearDetailLayers()
 
+    const seq = ++detailOpenSeqRef.current
     setDetailLoading(true)
     // 命中 hover/按下预取缓存时秒开详情；未命中则发起请求
     fetchDetail(id)
       .then(full => {
+        // 已被返回操作/更新的打开请求取代，或路由已不再指向这条帖：丢弃迟到响应
+        if (seq !== detailOpenSeqRef.current) return
+        if (!hashMatchesDiscussion(window.location.hash, id)) return
         if (full) {
           setDetail(full)
           setDetailPartial(!!full.__partial)
@@ -336,7 +349,9 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
           setDetailPartial(true)
         }
       })
-      .finally(() => setDetailLoading(false))
+      .finally(() => {
+        if (seq === detailOpenSeqRef.current) setDetailLoading(false)
+      })
   }, [fetchDetail, notifyDetailUnavailable, pushDetailLayer, clearDetailLayers])
 
   useEffect(() => {
@@ -368,6 +383,8 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
   }
 
   const handleDetailBack = useCallback(() => {
+    // 关闭详情时作废仍在途的打开请求，避免它回来后又把详情弹开
+    detailOpenSeqRef.current += 1
     let entry = peekEntryPoint()
     // entry 不属于当前主题帖（中途从别的页面跳进来）时丢弃，避免返回错页
     if (entry && entry.target && entry.target !== 'discuss:' + detailIdRef.current) {
@@ -425,6 +442,22 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
       ? '#/workshop/my?sub=discussions'
       : '#/workshop/discuss'
   }, [clearDetailLayers, popDetailLayer])
+
+  // 详情还在等待拉取（组件尚未挂载、没有详情处理器）：返回键/鼠标侧键取消加载并退回来源页
+  const cancelDetailLoading = useCallback(() => {
+    detailOpenSeqRef.current += 1
+    setDetailLoading(false)
+    setDetailCommentId(null)
+    const prev = previousView()
+    if (prev && !isDetailHash(prev.hash)) {
+      restoreView(prev)
+      return
+    }
+    window.location.hash = openedFromMine(window.location.hash)
+      ? '#/workshop/my?sub=discussions'
+      : '#/workshop/discuss'
+  }, [])
+  useMouseBackButton(cancelDetailLoading, { active: active && detailLoading && !detail })
 
   const { fetchPage, fetchFresh, prefetch, peek, clearCache } = usePagePrefetch(async (p, keyword, sort, order, opts = {}) => {
     const data = await listDiscussions({
@@ -538,6 +571,8 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
   // 详情已不存在，清空导航栈与详情，并丢弃分页预取缓存
   const handleDetailDeleted = useCallback(() => {
     const fromMine = openedFromMine(window.location.hash)
+    // 详情已删：作废在途的打开请求，避免迟到响应把已删详情重新显示
+    detailOpenSeqRef.current += 1
     detailCacheRef.current?.delete(detailIdRef.current)
     clearDetailLayers()
     setDetail(null)

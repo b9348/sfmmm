@@ -5,6 +5,7 @@ import { Dismiss24Regular, ArrowMaximize24Regular, ZoomIn24Regular, ZoomOut24Reg
 import { useTranslation } from 'react-i18next'
 import { cdnUrl } from '../../services/cdnApi'
 import { imageProxyUrl } from '../../services/imageProxy'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const MIN_SCALE = 0.1
 const MAX_SCALE = 10
@@ -173,6 +174,9 @@ export function Lightbox({ src, images, alt = '', onClose }) {
   useEffect(() => {
     onCloseRef.current = onClose
   }, [onClose])
+
+  // 返回键/鼠标侧键：灯箱打开时先关灯箱，不穿透给下面的详情页
+  useMouseBackButton(() => { onCloseRef.current?.() }, { active: !!src })
 
   // 灯箱打开/父级切换图片时同步当前图并恢复面板展示（渲染期同步，少一轮 effect 渲染）
   if (src !== prevSrcProp) {

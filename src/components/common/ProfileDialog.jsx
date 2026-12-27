@@ -20,6 +20,7 @@ import { useAuth } from '../../contexts/useAuth'
 import { updateProfile } from '../../services/workshopApi'
 import { getAvatarUrl, getAllAvatars } from '../../utils/avatars'
 import { UserAvatar } from './UserAvatar'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const useStyles = makeStyles({
   avatarGrid: {
@@ -85,6 +86,9 @@ export function ProfileDialog({ open, onClose }) {
   const [username, setUsername] = useState(user?.username || '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  // 返回键/鼠标侧键：弹窗打开时先关弹窗；保存中忽略
+  useMouseBackButton(() => { if (!saving) onClose?.() }, { active: !!open })
 
   const allAvatars = getAllAvatars()
 

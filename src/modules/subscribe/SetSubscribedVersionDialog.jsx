@@ -18,6 +18,7 @@ import { localizeError } from '../../services/appError'
 import { setSubscribedVersion } from '../../services/installMod'
 import { isValidVersion } from '../../utils/version'
 import { useUpdateCenter } from '../../contexts/UpdateCenterContext'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const useStyles = makeStyles({
   content: {
@@ -75,6 +76,9 @@ export function SetSubscribedVersionDialog({
 
   const latest = String(latestVersion || '').trim()
   const submit = () => { run() }
+
+  // 返回键/鼠标侧键：弹窗打开时先关弹窗；保存中忽略
+  useMouseBackButton(() => { if (!saving) onClose?.() }, { active: !!open })
 
   return (
     <Dialog open={open} onOpenChange={(_, data) => { if (!data.open && !saving) onClose?.() }}>

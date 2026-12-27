@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next'
 import { InstalledVersionBadge } from '../../components'
 import { useUpdateCenter } from '../../contexts/UpdateCenterContext'
 import { SetSubscribedVersionDialog } from '../subscribe/SetSubscribedVersionDialog'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const useStyles = makeStyles({
   surface: {
@@ -192,6 +193,8 @@ export function UpdateCenterDialog({ open, onOpenChange, onViewMod, onOpenWorksh
   const [versionTarget, setVersionTarget] = useState(null)
 
   const handleOpenChange = (_, data) => onOpenChange?.(data.open)
+  // 返回键/鼠标侧键：弹窗打开时先关弹窗（内部再开的设置版本弹窗会叠在更上层）
+  useMouseBackButton(() => onOpenChange?.(false), { active: !!open })
   const checkNow = () => refresh({ force: true, reason: 'manual' })
   const clearAll = () => clearAllIgnores()
 

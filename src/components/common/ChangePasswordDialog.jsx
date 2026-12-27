@@ -17,6 +17,7 @@ import {
 } from '@fluentui/react-components'
 import { useAuth } from '../../contexts/useAuth'
 import { changePassword } from '../../services/workshopApi'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const useStyles = makeStyles({
   fields: {
@@ -45,6 +46,9 @@ export function ChangePasswordDialog({ open, onClose, onSuccess }) {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  // 返回键/鼠标侧键：弹窗打开时先关弹窗；保存中忽略，避免请求还在跑界面被关掉
+  useMouseBackButton(() => { if (!saving) onClose?.() }, { active: !!open })
 
   // 每次打开重置输入（渲染期调整 state，避免 effect 级联渲染）
   const [prevOpen, setPrevOpen] = useState(open)

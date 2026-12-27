@@ -4,6 +4,7 @@ import {
 } from '@fluentui/react-components'
 import { useTranslation } from 'react-i18next'
 import { UserAvatar } from './UserAvatar'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const useStyles = makeStyles({
   surface: {
@@ -64,6 +65,8 @@ export function LegacyAccountDialog({ open, accounts, busyId, error, onRestore, 
   const { t } = useTranslation()
   const styles = useStyles()
   const single = accounts.length === 1
+  // 返回键/鼠标侧键：弹窗打开时先关弹窗（「稍后再说」语义）；正在恢复旧账号时忽略
+  useMouseBackButton(() => { if (!busyId) onClose?.() }, { active: !!open })
 
   return (
     <Dialog open={open} onOpenChange={(_, d) => { if (!d.open) onClose?.() }}>

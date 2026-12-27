@@ -46,7 +46,7 @@ import { uninstallMod } from './services/installMod'
 import { initDbTimeouts } from './services/dbCall'
 import { initCdnMode } from './services/cdnApi'
 import { installExternalLinkInterceptor } from './utils/externalLinks'
-import { noteView, setViewRestorer, tabOfHash } from './utils/navHistory'
+import { isDetailHash, noteView, setViewRestorer, tabOfHash } from './utils/navHistory'
 import { useNavBrowsing } from './hooks/useNavBrowsing'
 import { useTranslation } from 'react-i18next'
 import APP_VERSION from './version.js'
@@ -539,14 +539,17 @@ function App() {
   useEffect(() => { activeTabRef.current = activeTab }, [activeTab])
 
   // 详情页的归属标签由 hash 决定：从通知页点开详情时「改 hash」与「切标签」是两次
-  // 状态更新，按 activeTab 记会得到半新半旧的混合态，按 hash 推导才稳定
+  // 状态更新，按 activeTab 记会得到半新半旧的混合态，按 hash 推导才稳定。
+  // 非详情 hash（#/workshop/<tab>、#/notify/<tab>）不能拿来推断标签：切到别的顶层
+  // 标签时旧 hash 还留在地址上，按它记会把新标签页误记成旧标签（当前视图原地不动，
+  // 新页面根本没进栈），后退时就会跳过该页或直接退出。这类 hash 以 activeTab 为准。
   const navReady = state.isFirstRun === false
   const noteCurrentView = useCallback(() => {
     // 启动恢复 tab 之前的默认值（mods）不是用户停留过的页面，补一条会把侧键后退
     // 引到空白处；欢迎屏同理不参与浏览历史
     if (!navReady) return
     const hash = window.location.hash
-    noteView({ tab: tabOfHash(hash) || activeTabRef.current, hash })
+    noteView({ tab: isDetailHash(hash) ? tabOfHash(hash) : activeTabRef.current, hash })
   }, [navReady])
 
   useEffect(() => {

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { Button } from '@fluentui/react-components'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useTranslation } from 'react-i18next'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 import {
   getClientOutdatedDetail,
   subscribeClientOutdated,
@@ -22,6 +23,8 @@ export function ClientOutdatedDialog() {
     getClientOutdatedDetail,
     () => null,
   )
+  // 版本门禁全屏遮罩没有「关闭」，返回键拦掉，避免在遮罩下面切页/退出
+  useMouseBackButton(() => {}, { active: !!detail })
 
   if (!detail) return null
 

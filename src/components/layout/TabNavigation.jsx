@@ -57,6 +57,7 @@ import { ProfileDialog } from '../common/ProfileDialog'
 import { ChangePasswordDialog } from '../common/ChangePasswordDialog'
 import { UserAvatar } from '../common/UserAvatar'
 import { WinNavigationView } from './WinNavigationView'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 // 启动游戏的特殊条目值：只触发动作，不切换标签页
 const LAUNCH_VALUE = '__launch'
@@ -81,6 +82,8 @@ export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, 
   const [profileOpen, setProfileOpen] = useState(false)
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [isRegister, setIsRegister] = useState(false)
+  // 返回键/鼠标侧键：窄屏抽屉打开时先收起抽屉
+  useMouseBackButton(onCloseDrawer, { active: isNarrow && !!drawerOpen })
   // 当前选中的 workshop 子项值（如 workshop:my），用于让 active 蓝标定位到子菜单
   const [subValue, setSubValue] = useState(null)
   // 启动时查询一次未读通知数

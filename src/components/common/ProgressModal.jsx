@@ -2,6 +2,7 @@ import {
   Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions,
   ProgressBar, Text, Button, makeStyles, tokens,
 } from '@fluentui/react-components'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const useStyles = makeStyles({
   content: {
@@ -38,6 +39,8 @@ const useStyles = makeStyles({
  */
 export function ProgressModal({ open, title, percent, stepText, speedText, errorText, onCancel, cancelLabel }) {
   const styles = useStyles()
+  // 忙碌进度弹窗不允许用返回键关闭，但要拦住返回避免穿透到底层页面/退出应用
+  useMouseBackButton(() => {}, { active: !!open })
   return (
     <Dialog open={open} onOpenChange={() => {}} modalType="alert">
       <DialogSurface>

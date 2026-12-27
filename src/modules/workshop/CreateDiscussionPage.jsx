@@ -12,6 +12,7 @@ import { resolvePendingImagesInMarkdown, extractImgbedUrls, cleanupImagesFromImg
 import { MarkdownEditor } from '../../components/common/RichTextEditor'
 import { BackButton } from '../../components'
 import { usePersistedHeight } from '../../hooks/usePersistedHeight'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const MAX_TITLE_LEN = 200
 
@@ -120,6 +121,9 @@ export function CreateDiscussionPage({ authorId, initial = null, onClose, onCrea
   const [visibility, setVisibility] = useState(initial?.poll?.results_visibility === 'on_vote' ? 'on_vote' : 'always') // 'always' | 'on_vote'
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+
+  // 返回键/鼠标侧键：与页内返回按钮同语义关掉发帖/编辑页；提交中忽略
+  useMouseBackButton(() => { if (!submitting) onClose?.() }, { active: true })
 
   const handleOptionChange = (idx, value) => {
     setOptions(prev => prev.map((o, i) => i === idx ? value : o))

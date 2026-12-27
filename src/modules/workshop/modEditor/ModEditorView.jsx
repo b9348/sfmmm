@@ -18,6 +18,7 @@ import { KeepaliveLight } from '../../../components/common/KeepaliveLight'
 import { LANGUAGES } from '../../../i18n/languages'
 import { formatSpeed } from '../../../utils/formatSpeed'
 import { fetchClientPolicy, getCachedClientPolicy, needsUpdateForClient, needsUpdateForPublish, compareVersion } from '../../../services/clientPolicy'
+import { useMouseBackButton } from '../../../hooks/useMouseBackButton'
 
 // Agent + skill + CLI 发布文档链接由构建期环境变量提供；未配置（如 fork 仓库）时不渲染横幅。
 const SKILL_URL = import.meta.env.VITE_SKILL_URL || ''
@@ -177,6 +178,10 @@ export function ModEditorView({ mode, onClose, editor }) {
     if (hasUnsavedPatch) setConfirmLeaveOpen(true)
     else onClose()
   }
+
+  // 返回键/鼠标侧键：先关文件列表弹窗，再按「返回」的同一套离开确认关编辑页
+  useMouseBackButton(() => setFileDialogLang(null), { active: !!fileDialogLang })
+  useMouseBackButton(requestClose)
 
   // 保活轮询与信号灯状态都在 KeepaliveLight 内部，页面只提供登录用户与「业务正忙」标记，
   // 灯色更新只重渲染该组件，不会连带动整个编辑页。

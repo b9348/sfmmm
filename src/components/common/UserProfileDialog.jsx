@@ -24,6 +24,7 @@ import { getUserPublicProfile, listMyMods } from '../../services/workshopApi'
 import { UserAvatar } from './UserAvatar'
 import { CategoryBadge } from './CategoryBadge'
 import { ProfileDialog } from './ProfileDialog'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const useStyles = makeStyles({
   header: {
@@ -184,6 +185,9 @@ export function UserProfileDialog({ open, target, onClose, onOpenMod }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [editOpen, setEditOpen] = useState(false)
+
+  // 返回键/鼠标侧键：弹窗打开时先关资料弹窗（内部再开的编辑资料弹窗会叠在更上层）
+  useMouseBackButton(onClose, { active: !!open })
 
   const userId = target?.userId
   const isSelf = !!user && !!userId && Number(user.user_id) === Number(userId)

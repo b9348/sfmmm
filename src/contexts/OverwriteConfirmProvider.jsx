@@ -16,6 +16,7 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import OverwriteConfirmContext from './OverwriteConfirmContext'
+import { useMouseBackButton } from '../hooks/useMouseBackButton'
 
 const useStyles = makeStyles({
   hint: {
@@ -94,6 +95,8 @@ export function OverwriteConfirmProvider({ children }) {
     resolverRef.current = null
     resolve?.(ok)
   }, [])
+  // 返回键/鼠标侧键：覆盖确认弹窗打开时先关弹窗（等同取消本次安装）
+  useMouseBackButton(() => settle(false), { active: !!check })
 
   // 卸载时把挂起的 confirmOverwrite Promise 以「取消」结束，避免调用方永久等待
   useEffect(() => () => {

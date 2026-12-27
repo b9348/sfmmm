@@ -26,6 +26,7 @@ import { CreateModPage, EditModPage } from './ModEditorPage'
 import { emitModDeleted } from './modEvents'
 import { enterView, leaveView } from '../../utils/navHistory'
 import { usePlatform } from '../../hooks/usePlatform'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const useStyles = makeStyles({
   root: {
@@ -74,6 +75,11 @@ export function MyMods({ active = true, onDetailOpenChange }) {
   const [detailCommentId, setDetailCommentId] = useState(null)
   // 「我评论的」只有目标 id，先拉详情再进入（拉取期间先占住页面，避免点了没反应）
   const [detailLoading, setDetailLoading] = useState(false)
+  // 从列表点开详情、等详情接口返回的短窗口：期间还没有详情处理器，返回键要能取消这次打开
+  const [detailOpening, setDetailOpening] = useState(false)
+  // 详情打开请求序号：每次发起打开/取消/关闭都自增，迟到响应据此丢弃，
+  // 避免用户已按返回退回列表后，慢请求回来又把详情打开
+  const detailOpenSeqRef = useRef(0)
   // 窄屏：详情页（含「我评论的」拉取详情中）打开时页面要收起顶部 tabs 行（整屏让给详情）
   useEffect(() => {
     onDetailOpenChange?.(!!detailMod || detailLoading)
@@ -131,14 +137,17 @@ export function MyMods({ active = true, onDetailOpenChange }) {
   }
 
   const handleDetail = async (mod) => {
+    const seq = ++detailOpenSeqRef.current
     // 这一层不改 hash：显式入栈并登记重开方式，侧键前进才能重开同一详情
     enterView({
       key: `mymods:${mod.id}`,
       enter: () => { setDetailCommentId(null); setDetailMod(mod) },
     })
     setDetailCommentId(null)
+    setDetailOpening(true)
     try {
       const res = await getModDetail(mod.id, 'zh', user?.user_id, deviceIdRef.current)
+      if (seq !== detailOpenSeqRef.current) return
       setDetailMod(res.data?.mod || mod)
       // 缓存优先：首渲染可能是本地缓存详情，网络刷新完成后替换为最新数据
       res.revalidate?.then(fresh => {
@@ -146,12 +155,16 @@ export function MyMods({ active = true, onDetailOpenChange }) {
         if (fm) setDetailMod(prev => (prev && prev.id === fm.id ? fm : prev))
       })
     } catch {
+      if (seq !== detailOpenSeqRef.current) return
       setDetailMod(mod)
+    } finally {
+      if (seq === detailOpenSeqRef.current) setDetailOpening(false)
     }
   }
 
   // 从「我评论的」打开对应模组详情并定位到该评论（楼中楼会展开并滚动到目标回复）
   const openModComment = async (modId, commentId) => {
+    const seq = ++detailOpenSeqRef.current
     // 与 handleDetail 同一套入栈方式：不改 hash，侧键前进可重开同一评论定位
     enterView({
       key: `mymods:${modId}:comment:${commentId}`,
@@ -160,6 +173,7 @@ export function MyMods({ active = true, onDetailOpenChange }) {
     setDetailLoading(true)
     try {
       const res = await getModDetail(modId, 'zh', user?.user_id, deviceIdRef.current)
+      if (seq !== detailOpenSeqRef.current) return
       const mod = res.data?.mod
       if (!mod) throw new Error(t('discussion.modUnavailable'))
       setDetailCommentId(commentId)
@@ -170,9 +184,13 @@ export function MyMods({ active = true, onDetailOpenChange }) {
         if (fm) setDetailMod(prev => (prev && prev.id === fm.id ? fm : prev))
       })
     } catch (e) {
+      if (seq !== detailOpenSeqRef.current) return
+      // 失败时详情没打开：把刚压入栈的那一页退回，避免栈里留一个重开不了的幽灵详情
+      leaveView()
+      setDetailCommentId(null)
       reportError(e, { title: t('workshop.loadFailed') })
     } finally {
-      setDetailLoading(false)
+      if (seq === detailOpenSeqRef.current) setDetailLoading(false)
     }
   }
 
@@ -227,6 +245,17 @@ export function MyMods({ active = true, onDetailOpenChange }) {
     }
   }
 
+  // 详情还在等待拉取（组件尚未挂载、没有详情处理器）：返回键/鼠标侧键取消这次打开并退回列表
+  const cancelDetailOpen = useCallback(() => {
+    detailOpenSeqRef.current += 1
+    setDetailLoading(false)
+    setDetailOpening(false)
+    setDetailCommentId(null)
+    setDetailMod(null)
+    leaveView()
+  }, [])
+  useMouseBackButton(cancelDetailOpen, { active: active && (detailLoading || detailOpening) && !detailMod })
+
   if (showCreatePage) {
     return <CreateModPage onClose={() => setShowCreatePage(false)} onCreated={() => { setShowCreatePage(false); fetchMods({ force: true }) }} />
   }
@@ -267,7 +296,7 @@ export function MyMods({ active = true, onDetailOpenChange }) {
       <ModDetailPage
         key={detailMod.id}
         mod={detailMod}
-        onBack={() => { leaveView(); setDetailCommentId(null); setDetailMod(null) }}
+        onBack={() => { detailOpenSeqRef.current += 1; leaveView(); setDetailCommentId(null); setDetailMod(null) }}
         onEdit={handleEdit}
         onDeleted={() => fetchMods({ force: true })}
         scrollToCommentId={detailCommentId}

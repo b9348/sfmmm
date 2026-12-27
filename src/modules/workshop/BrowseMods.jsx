@@ -36,9 +36,24 @@ import { isDetailHash, previousView, restoreView } from '../../utils/navHistory'
 import { resolveModInstallState } from '../../utils/modInstallState'
 import { subscribeModDeleted } from './modEvents'
 import { usePlatform } from '../../hooks/usePlatform'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 // 列表页可选的排序值；旧的 rating / published_at 会被归一化回「最近更新」
 const BROWSE_SORT_VALUES = ['created_at', 'likes']
+
+// 当前 hash 是否仍指向这条 mod 详情（mod 可能是数字 id，也可能是 mod_key 字符串）
+function hashMatchesMod(hash, id, modKey) {
+  const m = String(hash || '').match(/^#\/mod\/([^/?]+)/)
+  if (!m) return false
+  let key = m[1]
+  try {
+    key = decodeURIComponent(key)
+  } catch {
+    // 非法转义就按原始值比对
+  }
+  if (id && key === String(id)) return true
+  return !!modKey && key === String(modKey)
+}
 
 const useStyles = makeStyles({
   root: {
@@ -143,6 +158,9 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   // 避免旧请求的网络刷新覆盖用户已切换到的其他详情
   const detailIdRef = useRef(null)
   useEffect(() => { detailIdRef.current = detailMod?.id ?? null }, [detailMod])
+  // 详情打开请求序号：每次发起打开/取消/关闭都自增，迟到的详情响应据此丢弃，
+  // 避免用户已按返回退回列表后，慢请求回来又把详情盖回来
+  const detailOpenSeqRef = useRef(0)
   // 窄屏：详情覆盖层打开时页面要收起顶部 tabs 行（整屏让给详情）
   useEffect(() => {
     onDetailOpenChange?.(!!detailMod)
@@ -252,19 +270,28 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     if (fromNav && current && !sameTarget) {
       pushModStack(current)
     }
+    const seq = ++detailOpenSeqRef.current
     setDetailLoading(true)
     getModDetail(modId, 'zh', user?.user_id, deviceIdRef.current, modKey)
       .then(data => {
+        // 请求已被更新的打开请求/返回操作取代：丢弃这份迟到响应
+        if (seq !== detailOpenSeqRef.current) return
         // 请求返回前该 mod 已被本人删除：丢掉迟到的详情，避免刚退回列表又被重新打开
-        const resolvedId = Number(data?.data?.mod?.id) || Number(modId) || 0
+        const freshMod = data?.data?.mod
+        const resolvedId = Number(freshMod?.id) || Number(modId) || 0
+        // 请求返回前用户已返回/切走（hash 不再指向这条详情）：丢弃响应，
+        // 否则刚退回列表/通知页又会被详情盖住
+        if (!hashMatchesMod(window.location.hash, resolvedId || Number(modId) || 0, modKey)) {
+          return
+        }
         if (deletedModIdsRef.current.has(resolvedId)) {
           if (window.location.hash.startsWith('#/mod/')) window.location.hash = '#/workshop/browse'
           return
         }
-        if (data.data?.mod) {
+        if (freshMod) {
           // 打开成功：清掉可能残留的失败记录，避免之后「成功但无数据」误用旧错误文案
           detailErrorRef.current = null
-          const m = data.data.mod
+          const m = freshMod
           // 供返回导航复用：回到该详情时仍能恢复离线标注
           m.__partial = !!data.partial
           m.__cachedAt = data.fromCache ? data.cachedAt : null
@@ -289,11 +316,13 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
         }
       })
       .catch(e => {
+        if (seq !== detailOpenSeqRef.current) return
+        if (!hashMatchesMod(window.location.hash, Number(modId) || 0, modKey)) return
         detailErrorRef.current = { id: modId, error: e }
         notifyDetailUnavailable(modId)
       })
       .finally(() => {
-        setDetailLoading(false)
+        if (seq === detailOpenSeqRef.current) setDetailLoading(false)
         // 导航意图已消费，清除 navTarget，避免下次进入创意工坊标签时重放上次详情
         if (fromNav) onConsumeRef.current?.()
       })
@@ -584,7 +613,9 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   }, [detailMod, getContentEl])
 
   const handleDetailBack = useCallback(() => {
-    // 编辑覆盖层打开时侧键返回会直接关详情：同步清掉编辑态，避免下次打开详情残留编辑器
+    // 关闭详情时作废仍在途的打开请求，避免它回来后又把详情弹开
+    detailOpenSeqRef.current += 1
+    // 编辑覆盖层打开时侧键返回：编辑器本身有返回处理器会先接管；这里兜底清一次编辑态
     setEditingMod(null)
     let entry = peekEntryPoint()
     // entry 可能属于更早的跳转（用户中途从列表打开了别的 mod）：不匹配就丢弃
@@ -650,6 +681,22 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     }
   }, [popModStack, clearModStack])
 
+  // 详情还在等待拉取（组件尚未挂载、没有详情处理器）：返回键/鼠标侧键取消加载并按详情返回同样的规则退回来源页
+  const cancelDetailLoading = useCallback(() => {
+    detailOpenSeqRef.current += 1
+    setDetailLoading(false)
+    setDetailCommentId(null)
+    const prev = previousView()
+    if (prev && !isDetailHash(prev.hash)) {
+      restoreView(prev)
+      return
+    }
+    window.location.hash = ''
+  }, [])
+  useMouseBackButton(cancelDetailLoading, { active: active && detailLoading && !detailMod })
+  // v2 前置更新提醒弹窗（云列表）：返回先关弹窗
+  useMouseBackButton(dismissV2Update, { active: active && showV2Update })
+
   // 「我的」页签删除自己发布的 mod 后，云页签的详情覆盖层不会自己失效：
   // 各页签常驻挂载，删除只更新了列表与 SQLite 缓存，内存里的详情快照仍在，
   // 用户切回云页签时还会看到已删除的内容。这里收到删除事件就直接退回列表，
@@ -681,6 +728,8 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     // 以删除事件为准（「我的」页只列当前用户自己的 mod）
     const detailAuthor = Number(cur?.author_id) || 0
     if (detailAuthor && detailAuthor !== ownerId) return
+    // 详情已删：作废在途的打开请求，避免迟到响应把已删详情重新显示
+    detailOpenSeqRef.current += 1
     setEditingMod(null)
     setDetailMod(null)
     setDetailCommentId(null)
@@ -858,6 +907,9 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
                     fetchDetail(mod.id).then(full => {
                       // 请求期间该 mod 已被本人删除：丢弃迟到结果，不重新打开详情
                       if (deletedModIdsRef.current.has(Number(mod.id))) return
+                      // 请求期间用户已返回/切到别的详情：hash 不再指向这条 mod，丢弃迟到结果，
+                      // 否则刚退回列表又会被详情盖回来
+                      if (!hashMatchesMod(window.location.hash, mod.id, null)) return
                       if (!full) {
                         // 补全失败：仍在展示列表快照（缺评分/权限等字段），补标只读快照
                         if (detailIdRef.current === mod.id) setDetailPartial(true)

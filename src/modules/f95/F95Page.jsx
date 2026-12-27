@@ -155,6 +155,8 @@ export function F95Page({ active = true, likedOnly = false }) {
     return false
   }, [accountPage, original, cachedPost])
   useMouseBackButton(handleMouseBack, { active })
+  // 翻译设置弹窗打开时，返回先关弹窗，不去动帖子内嵌网页的浏览历史
+  useMouseBackButton(() => setTranslationSettingsOpen(false), { active: active && translationSettingsOpen })
 
   const activityLabel = fetchingOpening ? t('f95.cachingOpening')
     : discovering ? t('f95.discovering')

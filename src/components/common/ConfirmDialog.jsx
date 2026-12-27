@@ -1,8 +1,11 @@
 import { Dialog, DialogTrigger, DialogSurface, DialogBody, DialogTitle, DialogContent, Button } from '@fluentui/react-components'
 import { useTranslation } from 'react-i18next'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 export function ConfirmDialog({ open, onClose, title, children, onConfirm, confirmText, confirmDisabled }) {
   const { t } = useTranslation()
+  // 返回键/鼠标侧键：确认框打开时先关确认框（等同取消）
+  useMouseBackButton(onClose, { active: !!open })
   return (
     <Dialog open={open} onOpenChange={(_, { open }) => { if (!open) onClose?.() }}>
       <DialogSurface>

@@ -3,6 +3,7 @@ import {
   Button, Text, makeStyles, tokens,
 } from '@fluentui/react-components'
 import { useTranslation } from 'react-i18next'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 const useStyles = makeStyles({
   surface: {
@@ -41,6 +42,8 @@ const useStyles = makeStyles({
 export function AnnouncementModal({ announcement, onAcknowledge }) {
   const { t } = useTranslation()
   const styles = useStyles()
+  // 启动公告必须点「我知道了」才能关：返回键拦截掉，避免穿透到底层导航
+  useMouseBackButton(() => {}, { active: !!announcement })
   return (
     <Dialog open={!!announcement} onOpenChange={() => {}} modalType="alert">
       <DialogSurface className={styles.surface}>

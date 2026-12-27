@@ -836,6 +836,16 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
   // MDM 不可用时回填的地址（已按当前 CDN 线路改写），方便用户手动粘贴
   const [mdmFallbackUrl, setMdmFallbackUrl] = useState('')
 
+  // 返回键/鼠标侧键：本页弹窗打开时先关弹窗，不直接退出详情页；提交中忽略
+  useMouseBackButton(() => {
+    if (!archiveBusy) {
+      setArchiveChoice(null)
+      setMdmFallbackUrl('')
+    }
+  }, { active: !!archiveChoice })
+  useMouseBackButton(() => { if (!applying) setApplyOpen(false) }, { active: applyOpen })
+  useMouseBackButton(() => { if (!forceDeleting) setConfirmForceDelete(false) }, { active: confirmForceDelete })
+
   // 真正的内置下载：原始压缩包存到 <游戏根目录>\sfmmmDownloads，不解压、不安装。
   // 与 handleInstall 分开是语义要求：用户常只是想留一份原始包自行处理，
   // 走安装链路会写 installed_workshop_mods 并把文件铺进游戏目录。

@@ -5,6 +5,7 @@ import { login, register } from '../../services/workshopApi'
 import { useAuth } from '../../contexts/useAuth'
 import { getAvatarUrl, getAllAvatars } from '../../utils/avatars'
 import { usePlatform } from '../../hooks/usePlatform'
+import { useMouseBackButton } from '../../hooks/useMouseBackButton'
 
 export function LoginForm({ onSuccess, defaultIsRegister }) {
   const { t } = useTranslation()
@@ -115,6 +116,8 @@ export function LoginForm({ onSuccess, defaultIsRegister }) {
 
 export function LoginDialog({ open, onClose, onSuccess, defaultIsRegister }) {
   const { t } = useTranslation()
+  // 返回键/鼠标侧键：登录弹窗打开时先关弹窗
+  useMouseBackButton(onClose, { active: !!open })
   return (
     <Dialog open={open} onOpenChange={(_, d) => { if (!d.open) onClose?.() }}>
       <DialogSurface>
