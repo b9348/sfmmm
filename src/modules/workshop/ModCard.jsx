@@ -9,6 +9,7 @@ import {
   CommentRegular,
 } from '@fluentui/react-icons'
 import { CategoryBadge, FileRow, InstalledVersionBadge, UserAvatar } from '../../components'
+import { MarkdownInline } from '../../components/common/RichTextEditor'
 import { RatingStarsDisplay } from '../../components/common/RatingStars'
 
 // 语言文件行数上限：多语言版本多的 mod 不把卡片撑高，破坏同排网格节奏
@@ -228,7 +229,9 @@ export function ModCard({ mod, onClick, onMouseEnter, onMouseLeave, onMouseDown,
         </div>
       </div>
       <div className={styles.cardBody}>
-        <Text size="small" className={styles.description}>{mod.description || '\u00A0'}</Text>
+        <Text size="small" className={styles.description}>
+          {mod.description ? <MarkdownInline markdown={mod.description} /> : '\u00A0'}
+        </Text>
         {files.length > 0 && (
           <div className={styles.files}>
             {files.slice(0, MAX_FILE_ROWS).map(f => {

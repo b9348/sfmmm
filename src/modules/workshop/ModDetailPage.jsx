@@ -184,14 +184,6 @@ const useStyles = makeStyles({
     // 创建/更新时间与评分数字等宽
     fontVariantNumeric: 'tabular-nums',
   },
-  description: {
-    fontSize: tokens.fontSizeBase300,
-    lineHeight: '1.8',
-    // 简介里的版本号/日期/数字统一等宽，避免与详细说明、评论区不一致
-    fontVariantNumeric: 'tabular-nums',
-    color: tokens.colorNeutralForeground2,
-    whiteSpace: 'pre-wrap',
-  },
   section: {
     borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
     paddingTop: '16px',
@@ -1293,9 +1285,11 @@ export default function ModDetailPage({ mod, onBack, onEdit, onDeleted, scrollTo
               animate={collapseAnimate}
             >
               <div className={styles.collapseContent}>
-                <div className={styles.description}>
-                  <MarkdownContent markdown={mod.description} plain />
-                </div>
+                <MarkdownContent
+                  markdown={mod.description}
+                  onImageClick={lightbox.open}
+                  variant="article"
+                />
               </div>
             </CollapseRegion>
           </div>

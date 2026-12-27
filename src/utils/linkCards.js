@@ -38,7 +38,7 @@ const MARKDOWN_ONLY = /^[#>*_~`<]+$/
 /** URL 尾部还挂着 Markdown 标记，说明链接被强调/代码包着，交给 Markdown 渲染 */
 const MD_TRAILING = /[*_~`<>]+$/
 
-function cleanUrl(raw) {
+export function cleanUrl(raw) {
   return raw.replace(TRAILING_PUNCT, '').replace(/^</, '').replace(/>$/, '')
 }
 

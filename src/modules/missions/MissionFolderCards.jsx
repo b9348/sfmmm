@@ -9,6 +9,7 @@ import {
 import { LANG_LABELS } from '../../i18n/languages'
 import { RatingStarsDisplay } from '../../components/common/RatingStars'
 import { InstalledVersionBadge } from '../../components/common/InstalledVersionBadge'
+import { MarkdownInline } from '../../components/common/RichTextEditor'
 import { resolveLocalInstallState } from '../../utils/modInstallState'
 import { useMissionStyles } from './missionStyles'
 import { getChildCount, getExt } from './missionFs'
@@ -107,7 +108,7 @@ function WorkshopInfoBlock({ name, modKey, workshopDetail, cloudInfo }) {
     <div className={styles.workshopInfo}>
       <WorkshopTitleLine name={name} modKey={modKey} displayName={cloudInfo?.displayName} version={workshopDetail?.version} />
       {cloudInfo?.description && (
-        <Text size="small" className={styles.workshopDescription}>{cloudInfo.description}</Text>
+        <Text size="small" className={styles.workshopDescription}><MarkdownInline markdown={cloudInfo.description} /></Text>
       )}
     </div>
   )
@@ -265,7 +266,7 @@ export function ModGroupCard({ modKey, items, children, workshopDetail, cloudInf
       <div className={styles.workshopInfo}>
         <Text size="xSmall" className={styles.workshopKey}>{t('mods.modKeyLabel')}: {modKey}</Text>
         {cloudInfo?.description && (
-          <Text size="small" className={styles.workshopDescription}>{cloudInfo.description}</Text>
+          <Text size="small" className={styles.workshopDescription}><MarkdownInline markdown={cloudInfo.description} /></Text>
         )}
       </div>
       <div className={styles.groupInnerGrid} style={{ gridTemplateColumns: `repeat(${itemsPerRow}, minmax(0, 1fr))` }}>

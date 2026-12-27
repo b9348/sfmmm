@@ -31,7 +31,7 @@ import { LinkCard } from './LinkCard'
 import { ImageWithLoading } from './ImageWithLoading'
 import { MentionCard } from './MentionCard'
 import { MentionAutocomplete } from './MentionAutocomplete'
-import { splitMarkdownWithLinkCards, splitRichtextWithLinkCards } from '../../utils/linkCards'
+import { splitMarkdownWithLinkCards, splitRichtextWithLinkCards, cleanUrl } from '../../utils/linkCards'
 import { parseMentionHref } from '../../services/modMentions'
 import { rememberEntryPoint } from '../../utils/navReturn'
 import UserNavContext from '../../contexts/UserNavContext'
@@ -1271,6 +1271,23 @@ const useLinkCardStyles = makeStyles({
   },
 })
 
+const useInlineMarkdownStyles = makeStyles({
+  link: {
+    color: tokens.colorBrandForegroundLink,
+    textDecorationLine: 'underline',
+    textUnderlineOffset: '2px',
+    ':hover': {
+      color: tokens.colorBrandForegroundLinkHover,
+    },
+  },
+  code: {
+    backgroundColor: tokens.colorNeutralBackground3,
+    borderRadius: '2px',
+    padding: '0 3px',
+    fontSize: '0.95em',
+  },
+})
+
 // 正文内联图片复用 ImageWithLoading（与讨论区列表页一致的预加载占位组件）：
 // 把 HTML 字符串解析成 React 树，遇到 <img> 渲染成 ImageWithLoading，其余标签原样透传，
 // 使正文容器后代选择器里针对 img 的样式（maxWidth、cursor 等）继续生效。
@@ -1367,6 +1384,13 @@ function parseInlineStyle(str) {
   return style
 }
 
+/** 拦截可执行脚本/本地文件等危险链接协议；普通 http(s)/mailto/sfmmm 提及不受影响 */
+const UNSAFE_LINK_SCHEME = /^\s*(?:javascript|data|vbscript|file|blob):/i
+
+function isSafeLinkHref(href) {
+  return !UNSAFE_LINK_SCHEME.test(String(href || ''))
+}
+
 /**
  * 这些容器里的图片不能强制独占一行：标题本身是单行语义，把图拆成块级会让
  * 标题变短、图片掉到标题外面；表格单元格里同理。
@@ -1422,6 +1446,7 @@ function htmlToReact(html, imgClasses) {
         const name = a.name.toLowerCase()
         if (name.startsWith('on')) continue
         const mapped = HTML_ATTR_CAMEL[name] || name
+        if (mapped === 'href' && !isSafeLinkHref(a.value)) continue
         if (mapped === 'style') attrs.style = parseInlineStyle(a.value)
         else attrs[mapped] = a.value
       }
@@ -1431,6 +1456,219 @@ function htmlToReact(html, imgClasses) {
     return out
   }
   return walk(doc.body, 'n')
+}
+
+/**
+ * 行内模式（列表卡片简介）保留的 Markdown 行内标签。
+ * 列表卡片只有两行高度，标题/列表/引用等块结构一律摊平为行内文字。
+ */
+const INLINE_MARKDOWN_TAGS = new Set([
+  'strong', 'em', 'b', 'i', 'u', 's', 'del', 'ins', 'mark', 'small', 'sub', 'sup', 'span',
+])
+const INLINE_MARKDOWN_BLOCK_TAGS = new Set([
+  'p', 'div', 'section', 'article', 'blockquote', 'ul', 'ol', 'li',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'table', 'thead', 'tbody', 'tr', 'td', 'th', 'dl', 'dt', 'dd',
+])
+
+function hasInlineContent(nodes) {
+  return nodes.some((node) => (
+    typeof node === 'string' ? node.trim().length > 0 : node && node.type !== 'br'
+  ))
+}
+
+function trimInlineEdges(nodes) {
+  const result = nodes.slice()
+  if (result.length && typeof result[0] === 'string') {
+    result[0] = result[0].replace(/^\s+/, '')
+    if (!result[0]) result.shift()
+  }
+  if (result.length && typeof result[result.length - 1] === 'string') {
+    result[result.length - 1] = result[result.length - 1].replace(/\s+$/, '')
+    if (!result[result.length - 1]) result.pop()
+  }
+  return result
+}
+
+/** 列表里的 @提及：行内蓝链，点击走应用内跳转（不弹悬浮卡片） */
+function InlineMentionLink({ href, target, className, children }) {
+  const nav = useContext(UserNavContext)
+  const handleClick = (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    rememberEntryPoint(
+      e.currentTarget,
+      (target.kind === 'discussion' ? 'discuss:' : 'mod:') + target.ref
+    )
+    if (target.kind === 'discussion') {
+      window.location.hash = '#/discuss/' + encodeURIComponent(target.ref)
+      return
+    }
+    if (nav?.openMod) nav.openMod(target.ref)
+    else window.location.hash = '#/mod/' + encodeURIComponent(target.ref)
+  }
+  return (
+    <a
+      href={href}
+      className={className}
+      data-mod-mention={target.kind + ':' + target.ref}
+      onClick={handleClick}
+    >
+      {children}
+    </a>
+  )
+}
+
+/**
+ * 把 Markdown 渲染出的 HTML 压平成行内 React 节点（列表卡片简介用）。
+ *
+ * 与正文渲染共用 renderMarkdown / parseMentionHref / cleanUrl：
+ * - 超链接、裸链接、@提及 都输出为蓝色行内链接
+ * - 不渲染图片、链接卡片、@提及卡片，避免撑破列表卡片的两行版面
+ * - 段落 / 列表等块结构用 <br> 折行，外层 -webkit-line-clamp 仍能正常截断
+ */
+function htmlToInlineReact(html, linkClass, codeClass) {
+  const doc = new DOMParser().parseFromString(html || '', 'text/html')
+  let seq = 0
+  const nextKey = () => `inline-${seq++}`
+
+  const convertAnchor = (anchor) => {
+    const href = anchor.getAttribute('href') || ''
+    if (!href || !isSafeLinkHref(href)) return walkInline(anchor)
+    const target = parseMentionHref(href)
+    if (target) {
+      return [
+        <InlineMentionLink key={nextKey()} href={href} target={target} className={linkClass}>
+          {walkInline(anchor)}
+        </InlineMentionLink>,
+      ]
+    }
+    let finalHref = href
+    let children = walkInline(anchor)
+    let trailing = ''
+    const rawText = (anchor.textContent || '').trim()
+    // marked 的 GFM autolink 会把中文句号等行尾标点吞进链接，这里剥回正文
+    if (/^https?:\/\//i.test(href) && /^https?:\/\//i.test(rawText)) {
+      const cleaned = cleanUrl(rawText)
+      if (cleaned && cleaned !== rawText) {
+        trailing = rawText.slice(cleaned.length)
+        children = [cleaned]
+        try {
+          const decoded = decodeURIComponent(href)
+          finalHref = decoded.endsWith(trailing) ? decoded.slice(0, -trailing.length) : cleaned
+        } catch {
+          finalHref = cleaned
+        }
+      }
+    }
+    const nodes = [
+      <a
+        key={nextKey()}
+        href={finalHref}
+        target="_blank"
+        rel="noreferrer noopener"
+        className={linkClass}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {children}
+      </a>,
+    ]
+    if (trailing) nodes.push(trailing)
+    return nodes
+  }
+
+  const walkInline = (node) => {
+    const out = []
+    Array.from(node.childNodes).forEach((child) => {
+      if (child.nodeType === 3) {
+        if (child.nodeValue) out.push(child.nodeValue)
+        return
+      }
+      if (child.nodeType !== 1) return
+      const tag = child.tagName.toLowerCase()
+      if (HTML_SKIP_TAGS.has(tag) || tag === 'img' || tag === 'hr') return
+      if (tag === 'br') { out.push(<br key={nextKey()} />); return }
+      if (tag === 'a') { out.push(...convertAnchor(child)); return }
+      if (tag === 'code') {
+        const text = child.textContent || ''
+        if (text) out.push(<code key={nextKey()} className={codeClass}>{text}</code>)
+        return
+      }
+      if (INLINE_MARKDOWN_TAGS.has(tag)) {
+        const inner = walkInline(child)
+        if (inner.length) out.push(createElement(tag, { key: nextKey() }, ...inner))
+        return
+      }
+      const inner = walkInline(child)
+      if (inner.length) out.push(...inner)
+    })
+    return out
+  }
+
+  const walkBlock = (node) => {
+    const out = []
+    let inlineBuf = []
+    const flushInline = () => {
+      if (!inlineBuf.length) return
+      const trimmed = trimInlineEdges(inlineBuf)
+      inlineBuf = []
+      if (!trimmed.length || !hasInlineContent(trimmed)) return
+      if (out.length) out.push(<br key={nextKey()} />)
+      out.push(...trimmed)
+    }
+    const pushBlock = (nodes) => {
+      flushInline()
+      const trimmed = trimInlineEdges(nodes)
+      if (!trimmed.length || !hasInlineContent(trimmed)) return
+      if (out.length) out.push(<br key={nextKey()} />)
+      out.push(...trimmed)
+    }
+    Array.from(node.childNodes).forEach((child) => {
+      if (child.nodeType === 3) {
+        if (child.nodeValue) inlineBuf.push(child.nodeValue)
+        return
+      }
+      if (child.nodeType !== 1) return
+      const tag = child.tagName.toLowerCase()
+      if (HTML_SKIP_TAGS.has(tag) || tag === 'img' || tag === 'hr') return
+      if (tag === 'br') { inlineBuf.push(<br key={nextKey()} />); return }
+      if (tag === 'pre') { pushBlock([child.textContent || '']); return }
+      if (INLINE_MARKDOWN_BLOCK_TAGS.has(tag)) {
+        pushBlock(walkBlock(child))
+        return
+      }
+      if (tag === 'a') { inlineBuf.push(...convertAnchor(child)); return }
+      if (tag === 'code') {
+        const text = child.textContent || ''
+        if (text) inlineBuf.push(<code key={nextKey()} className={codeClass}>{text}</code>)
+        return
+      }
+      if (INLINE_MARKDOWN_TAGS.has(tag)) {
+        const inner = walkInline(child)
+        if (inner.length) inlineBuf.push(createElement(tag, { key: nextKey() }, ...inner))
+        return
+      }
+      inlineBuf.push(...walkInline(child))
+    })
+    flushInline()
+    return out
+  }
+
+  return walkBlock(doc.body)
+}
+
+/**
+ * 列表卡片简介用的行内 Markdown 渲染。
+ * 复用 Markdown 解析与 @提及/链接识别，但只输出行内文字与蓝色链接，不出任何卡片。
+ */
+export function MarkdownInline({ markdown }) {
+  const styles = useInlineMarkdownStyles()
+  const nodes = useMemo(
+    () => (markdown ? htmlToInlineReact(renderMarkdown(markdown), styles.link, styles.code) : null),
+    [markdown, styles.link, styles.code],
+  )
+  if (!markdown) return null
+  return <>{nodes}</>
 }
 
 /**

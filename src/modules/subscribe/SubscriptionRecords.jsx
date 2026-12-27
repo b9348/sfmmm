@@ -20,6 +20,7 @@ import {
   BoxMultiple24Regular,
 } from '@fluentui/react-icons'
 import { CategoryBadge } from '../../components'
+import { MarkdownInline } from '../../components/common/RichTextEditor'
 import { invoke as openFolder } from '@tauri-apps/api/core'
 
 const useStyles = makeStyles({
@@ -359,7 +360,7 @@ function SubscriptionRecords({ active = true }) {
                 <Text className={styles.rowMeta}>{task.modKey}</Text>
               </div>
               {task.description && (
-                <Text className={styles.description}>{task.description}</Text>
+                <Text className={styles.description}><MarkdownInline markdown={task.description} /></Text>
               )}
               {isRunning(task.status) && (
                 <>
