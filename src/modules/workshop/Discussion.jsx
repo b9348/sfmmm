@@ -25,6 +25,7 @@ import { usePersistedNumber } from '../../hooks/usePersistedNumber'
 import { useHoverPrefetch } from '../../hooks/useHoverPrefetch'
 import { Pagination, AsyncView, LoginDialog, FloatingActions, EmptyState, OfflineCacheNotice, ListToolbar } from '../../components'
 import { useMouseBackButton } from '../../hooks/useMouseBackButton'
+import { useListViewHistory } from '../../hooks/useListViewHistory'
 
 function hashMatchesDiscussion(hash, id) {
   const m = String(hash || '').match(/^#\/discuss\/(\d+)/)
@@ -459,6 +460,9 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
   }, [])
   useMouseBackButton(cancelDetailLoading, { active: active && detailLoading && !detail })
 
+  // 实际生效的列表视图（区分搜索框里已输入但还没提交的文字）：列表翻页历史以它为准
+  const appliedViewRef = useRef({ page, search, sortBy, sortOrder })
+
   const { fetchPage, fetchFresh, prefetch, peek, clearCache } = usePagePrefetch(async (p, keyword, sort, order, opts = {}) => {
     const data = await listDiscussions({
       page: p,
@@ -473,6 +477,7 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
 
   const fetchList = useCallback(async (p, keyword = search, sort = sortBy, order = sortOrder, opts = {}) => {
     const { force = false, silent = false } = opts
+    appliedViewRef.current = { page: p, search: keyword, sortBy: sort, sortOrder: order }
     // 纪元在缓存命中路径也要递增：否则早先一次请求挂起的 revalidate（旧筛选条件的数据）
     // 会在缓存命中渲染后返回并通过纪元校验，把新筛选条件的列表覆盖回旧结果
     const epoch = ++listEpochRef.current
@@ -553,6 +558,22 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
       if (!silent) setLoading(false)
     }
   }, [search, sortBy, sortOrder, peek, fetchPage, fetchFresh, prefetch, rememberSeen, notifyIfNewest])
+
+  // 列表页翻页/筛选历史：鼠标侧键在页面栈走不动时，回到本页之前浏览过的列表状态
+  const restoreListView = useCallback((snap) => {
+    setSearch(snap.search)
+    setSortBy(snap.sortBy)
+    setSortOrder(snap.sortOrder)
+    setPage(snap.page)
+    fetchList(snap.page, snap.search, snap.sortBy, snap.sortOrder)
+  }, [fetchList])
+
+  const recordListView = useListViewHistory({
+    // 详情覆盖层、加载态、发布页打开时不接管侧键，保持它们自己的返回逻辑
+    active: active && !detail && !detailLoading && !showCreate,
+    getCurrent: () => appliedViewRef.current,
+    restore: restoreListView,
+  })
 
   // 详情内的编辑/投票等更新后同步详情与列表
   const handleDetailUpdated = useCallback((updated) => {
@@ -717,6 +738,7 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
   }, [detail, getContentEl])
 
   const handleSearchSubmit = (value) => {
+    recordListView({ page: 1, search: value, sortBy, sortOrder })
     setSearch(value)
     setPage(1)
     fetchList(1, value, sortBy, sortOrder, { force: true })
@@ -753,13 +775,27 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
         search={search}
         onSearchChange={setSearch}
         onSearchSubmit={handleSearchSubmit}
-        onRefresh={() => fetchList(1, search, sortBy, sortOrder, { force: true })}
+        onRefresh={() => {
+          recordListView({ page: 1, search, sortBy, sortOrder })
+          fetchList(1, search, sortBy, sortOrder, { force: true })
+        }}
         disabled={loading}
         sortOptions={getDiscussionSortOptions(t)}
         sortBy={sortBy}
-        onSortByChange={(v) => { setSortBy(v); setPage(1); fetchList(1, search, v, sortOrder, { force: true }) }}
+        onSortByChange={(v) => {
+          recordListView({ page: 1, search, sortBy: v, sortOrder })
+          setSortBy(v)
+          setPage(1)
+          fetchList(1, search, v, sortOrder, { force: true })
+        }}
         sortOrder={sortOrder}
-        onSortOrderChange={(v) => { setSortOrder(v); saveSortOrder(v); setPage(1); fetchList(1, search, sortBy, v, { force: true }) }}
+        onSortOrderChange={(v) => {
+          recordListView({ page: 1, search, sortBy, sortOrder: v })
+          setSortOrder(v)
+          saveSortOrder(v)
+          setPage(1)
+          fetchList(1, search, sortBy, v, { force: true })
+        }}
         itemsPerRow={itemsPerRow}
         onItemsPerRowChange={handleItemsPerRowChange}
       />
@@ -803,7 +839,16 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
                       />
                     ))}
                   </div>
-                  <Pagination page={page} totalPages={totalPages} onChange={(p) => fetchList(p)} floating />
+                  <Pagination
+                    page={page}
+                    totalPages={totalPages}
+                    onChange={(p) => {
+                      recordListView({ page: p, search, sortBy, sortOrder })
+                      setPage(p)
+                      fetchList(p)
+                    }}
+                    floating
+                  />
                 </>
               )}
             </AsyncView>

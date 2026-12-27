@@ -37,6 +37,7 @@ import { resolveModInstallState } from '../../utils/modInstallState'
 import { subscribeModDeleted } from './modEvents'
 import { usePlatform } from '../../hooks/usePlatform'
 import { useMouseBackButton } from '../../hooks/useMouseBackButton'
+import { useListViewHistory } from '../../hooks/useListViewHistory'
 
 // 列表页可选的排序值；旧的 rating / published_at 会被归一化回「最近更新」
 const BROWSE_SORT_VALUES = ['created_at', 'likes']
@@ -445,10 +446,14 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     return { mods: data.mods || [], total: data.total || 0, page: data.page || 1, fromCache: data.fromCache, cachedAt: data.cachedAt, revalidate: data.revalidate }
   })
 
+  // 实际生效的列表视图（区分搜索框里已输入但还没提交的文字）：列表翻页历史以它为准
+  const appliedViewRef = useRef({ page, search, categoryFilter, sortBy, sortOrder, onlySfm })
+
   const fetchMods = useCallback(async (p, keyword = search, cat = categoryFilter, sort = sortBy, order = sortOrder, opts = {}) => {
     const { force = false } = opts
     // 未显式传 onlySfm 时沿用当前勾选状态；切换勾选时显式传入避免闭包读旧值
     const sfm = opts.onlySfm !== undefined ? !!opts.onlySfm : onlySfm
+    appliedViewRef.current = { page: p, search: keyword, categoryFilter: cat, sortBy: sort, sortOrder: order, onlySfm: sfm }
     // 纪元在缓存命中路径也要递增：否则早先一次请求挂起的 revalidate（旧筛选条件的数据）
     // 会在缓存命中渲染后返回并通过纪元校验，把新筛选条件的列表覆盖回旧结果
     const epoch = ++listEpochRef.current
@@ -499,6 +504,24 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     }
     setLoading(false)
   }, [search, sortBy, sortOrder, categoryFilter, onlySfm, peek, fetchPage, fetchFresh, prefetch])
+
+  // 列表页翻页/筛选历史：鼠标侧键在页面栈走不动时，回到本页之前浏览过的列表状态
+  const restoreListView = useCallback((snap) => {
+    setSearch(snap.search)
+    setCategoryFilter(snap.categoryFilter)
+    setSortBy(snap.sortBy)
+    setSortOrder(snap.sortOrder)
+    setOnlySfm(snap.onlySfm)
+    setPage(snap.page)
+    fetchMods(snap.page, snap.search, snap.categoryFilter, snap.sortBy, snap.sortOrder, { onlySfm: snap.onlySfm })
+  }, [fetchMods])
+
+  const recordListView = useListViewHistory({
+    // 详情覆盖层、加载态、发布/编辑页打开时不接管侧键，保持它们自己的返回逻辑
+    active: active && !detailMod && !detailLoading && !showCreatePage && !editingMod,
+    getCurrent: () => appliedViewRef.current,
+    restore: restoreListView,
+  })
 
   useEffect(() => {
     sessionStorage.setItem('workshop_browse_page', String(page))
@@ -754,6 +777,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   }
 
   const handleSearchSubmit = (value) => {
+    recordListView({ page: 1, search: value, categoryFilter, sortBy, sortOrder, onlySfm })
     setSearch(value)
     setPage(1)
     fetchMods(1, value)
@@ -832,16 +856,30 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
         search={search}
         onSearchChange={setSearch}
         onSearchSubmit={handleSearchSubmit}
-        onRefresh={() => fetchMods(1, search, categoryFilter, sortBy, sortOrder, { force: true })}
+        onRefresh={() => {
+          recordListView({ page: 1, search, categoryFilter, sortBy, sortOrder, onlySfm })
+          fetchMods(1, search, categoryFilter, sortBy, sortOrder, { force: true })
+        }}
         disabled={loading}
         sortOptions={[
           { value: 'created_at', label: t('workshop.sortRecent') },
           { value: 'likes', label: t('workshop.sortLikes') },
         ]}
         sortBy={sortBy}
-        onSortByChange={(v) => { setSortBy(v); setPage(1); fetchMods(1, search, categoryFilter, v, sortOrder) }}
+        onSortByChange={(v) => {
+          recordListView({ page: 1, search, categoryFilter, sortBy: v, sortOrder, onlySfm })
+          setSortBy(v)
+          setPage(1)
+          fetchMods(1, search, categoryFilter, v, sortOrder)
+        }}
         sortOrder={sortOrder}
-        onSortOrderChange={(v) => { setSortOrder(v); saveSortOrder(v); setPage(1); fetchMods(1, search, categoryFilter, sortBy, v) }}
+        onSortOrderChange={(v) => {
+          recordListView({ page: 1, search, categoryFilter, sortBy, sortOrder: v, onlySfm })
+          setSortOrder(v)
+          saveSortOrder(v)
+          setPage(1)
+          fetchMods(1, search, categoryFilter, sortBy, v)
+        }}
         itemsPerRow={itemsPerRow}
         onItemsPerRowChange={handleItemsPerRowChange}
       >
@@ -851,7 +889,12 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
             value={categoryFilter}
             includeAll
             disabled={loading}
-            onChange={(v) => { setCategoryFilter(v); setPage(1); fetchMods(1, search, v, sortBy, sortOrder) }}
+            onChange={(v) => {
+              recordListView({ page: 1, search, categoryFilter: v, sortBy, sortOrder, onlySfm })
+              setCategoryFilter(v)
+              setPage(1)
+              fetchMods(1, search, v, sortBy, sortOrder)
+            }}
           />
         </div>
         <Checkbox
@@ -860,6 +903,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
           disabled={loading}
           onChange={(_, d) => {
             const v = !!d.checked
+            recordListView({ page: 1, search, categoryFilter, sortBy, sortOrder, onlySfm: v })
             setOnlySfm(v)
             setPage(1)
             fetchMods(1, search, categoryFilter, sortBy, sortOrder, { onlySfm: v })
@@ -925,7 +969,16 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
               ))}
             </div>
 
-            <Pagination page={page} totalPages={totalPages} onChange={(p) => fetchMods(p)} floating />
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              onChange={(p) => {
+                recordListView({ page: p, search, categoryFilter, sortBy, sortOrder, onlySfm })
+                setPage(p)
+                fetchMods(p)
+              }}
+              floating
+            />
           </>
         )}
       </AsyncView>
