@@ -116,6 +116,7 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
   const [loginOpen, setLoginOpen] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
   const rootRef = useRef(null)
+  const contentRef = useRef(null)
   const [overlayRect, setOverlayRect] = useState(null)
 
   // ── 详情预取缓存（与 BrowseMods 同模式）：hover 卡片时预请求，点击命中缓存秒开详情 ──
@@ -772,6 +773,9 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
     <div className={styles.root} ref={rootRef}>
       <ListToolbar
         i18nPrefix="discussion"
+        active={active && !detail}
+        backToTopHint
+        scrollContainerRef={contentRef}
         search={search}
         onSearchChange={setSearch}
         onSearchSubmit={handleSearchSubmit}
@@ -802,7 +806,7 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
 
       {listOfflineAt && <OfflineCacheNotice cachedAt={listOfflineAt} />}
 
-      <div className={styles.content}>
+      <div className={styles.content} ref={contentRef}>
         {detailLoading && !detail ? (
           <Spinner size="large" label={t('discussion.loading')} style={{ marginTop: '40px' }} />
         ) : (

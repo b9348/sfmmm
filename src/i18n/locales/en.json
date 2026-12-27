@@ -582,6 +582,7 @@
     "createdAt": "Created",
     "updatedAt": "Updated",
     "itemsPerRow": "Per row",
+    "doubleTapBackToTop": "Double-tap to top",
     "delete": "Delete",
     "edit": "Edit",
     "editMod": "Edit Mod",

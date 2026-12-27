@@ -853,6 +853,8 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     <div className={styles.root} ref={rootRef}>
       <ListToolbar
         i18nPrefix="workshop"
+        active={active && !detailMod}
+        backToTopHint
         search={search}
         onSearchChange={setSearch}
         onSearchSubmit={handleSearchSubmit}

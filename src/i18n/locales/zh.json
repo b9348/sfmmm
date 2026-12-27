@@ -582,6 +582,7 @@
     "createdAt": "创建于",
     "updatedAt": "更新于",
     "itemsPerRow": "每行",
+    "doubleTapBackToTop": "双击此处，回到顶部",
     "delete": "删除",
     "edit": "编辑",
     "editMod": "编辑模组",
