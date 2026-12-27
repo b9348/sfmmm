@@ -114,6 +114,11 @@ const FALLBACK_ONLY_COMMANDS = new Set([
   'db_list_my_comments',
   'db_get_user_public_profile',
   'db_locate_mod_comment', 'db_locate_discussion_comment',
+  // 楼中楼：通知定位、「查看回复」「加载更多回复」都要求拿到最新回复。缓存优先会先返回
+  // 旧的 replies/total，调用方（CommentSection 的定位分支与分页续传）无法靠差量回填同时
+  // 修正 total/has_more/排序位置，常出现“收到新回复后点进去、折叠展开仍看不到新回复”。
+  // 改为网络优先，断网/失败时照常回退本地缓存。
+  'db_get_replies', 'db_get_discussion_replies',
 ])
 
 /**
@@ -242,7 +247,11 @@ export async function dbCall(command, args = {}, mapResult, opts = {}) {
       }
       dbRequestEnd(true)
       if (cacheable) {
-        writeRequestCache(key, result, null, nextEtag)
+        const write = writeRequestCache(key, result, null, nextEtag)
+        // 缓存命中触发的后台刷新（stale-while-revalidate）：等回写落库再 resolve revalidate，
+        // 否则调用方拿到“已刷新”结果后立刻再发同一请求，可能读到队列里尚未被覆盖的旧缓存行
+        // 回写本身已静默失败，这里再兜一层，避免缓存异常把成功响应误判成网络失败
+        if (cached) await write.catch(() => {})
       } else {
         const families = WRITE_FAMILIES[command]
         // 必须等失效完成再返回：写操作（编辑/发布）后页面会立即重新拉详情，

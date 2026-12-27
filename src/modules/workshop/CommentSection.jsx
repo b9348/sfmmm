@@ -21,6 +21,7 @@ import { anchorElementInView } from '../../utils/scrollAnchor'
 import { useAuth } from '../../contexts/useAuth'
 import { MarkdownContent, MarkdownEditor } from '../../components/common/RichTextEditor'
 import { splitReplyMention } from '../../utils/replyMention'
+import { threadHasMoreReplies } from './commentThread'
 import { Lightbox } from '../../components/common/Lightbox'
 import { useImageLightbox } from '../../components/common/useImageLightbox'
 import { showBottomToast } from '../../components/common/bottomToast'
@@ -467,6 +468,10 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
   // 接受显式排序参数：切换排序时调用方传入新值，避免 setState 未提交时的陈旧闭包
   // 请求序号防竞态：通知定位可能紧随 initialFetch 发起二次翻页请求，旧响应后到时丢弃
   const fetchSeqRef = useRef(0)
+  // 评论列表后台刷新（缓存优先命中后的 revalidate）尚未完成的计数：
+  // 定位逻辑在“当前页缓存里找不到目标楼”时据此等待刷新结果落地，避免 fresh 还没回来就永久放弃
+  const pendingListRefreshRef = useRef(0)
+  const [listRefreshTick, setListRefreshTick] = useState(0)
   const fetchComments = useCallback(async (p, sort = sortOrder, reply = replyOrder) => {
     const seq = ++fetchSeqRef.current
     setLoading(true)
@@ -483,6 +488,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       setReplyTo(null)
       // 缓存优先：首渲染可能是本地缓存评论，网络刷新完成后替换为最新数据
       if (data.revalidate) {
+        pendingListRefreshRef.current += 1
         data.revalidate.then(fresh => {
           if (!fresh || seq !== fetchSeqRef.current) return
           setComments(fresh.comments)
@@ -490,6 +496,9 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
           const fb2 = fresh.total + (fresh.comments || []).reduce((s, c) => s + (c.reply_count || 0), 0)
           setCommentTotal(fresh.totalIncludingReplies || fb2)
           setPage(fresh.page)
+        }).catch(() => {}).finally(() => {
+          pendingListRefreshRef.current = Math.max(0, pendingListRefreshRef.current - 1)
+          if (mountedRef.current) setListRefreshTick(t => t + 1)
         })
       }
     } catch {
@@ -508,6 +517,19 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       fetchComments(1)
     }
   }, [fetchComments])
+
+  // 同一个评论组件实例被复用（如常驻的详情层再次从通知 / 「我评论的」定位到新目标）时：
+  // 首次挂载由上面的初始拉取负责；此后定位目标变化必须重拉评论列表并清空旧楼中楼状态，
+  // 否则会一直沿用上次打开时的内存快照，新回复（以及定位目标）都看不到
+  const prevScrollTargetRef = useRef(scrollToCommentId)
+  useEffect(() => {
+    // 详情层叠（上层详情打开时下层 scrollToCommentId 会临时变 null，关闭后又变回原值）不算换目标：
+    // 不能因为恢复原值就清空已展开的楼中楼；只有真正切到新目标才重拉
+    if (!scrollToCommentId) return
+    if (prevScrollTargetRef.current === scrollToCommentId) return
+    prevScrollTargetRef.current = scrollToCommentId
+    fetchCommentsRef.current?.(1, sortOrder, replyOrder)
+  }, [scrollToCommentId, sortOrder, replyOrder])
 
   // ── 通知跳转定位（api.locate 可选注入；未注入时退化为纯 DOM 滚动，行为同旧版）──
   // locate 反查目标评论所属一楼/页码/楼中楼排名，解决"目标回复不在 DOM（折叠/跨页）时静默定位失败"
@@ -554,6 +576,9 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
         // 所属一楼不在当前页：切到定位页码
         // eslint-disable-next-line react-hooks/set-state-in-effect -- effect 内发起请求同步置 loading，与挂载拉取同模式
         fetchComments(locateInfo.top_page, locateInfo.top_sort_order, locateInfo.reply_order)
+      } else if (pendingListRefreshRef.current > 0) {
+        // 这一页先命中了本地缓存、后台网络刷新还没回来：等刷新落地后本 effect 会重跑再判断，
+        // 不能凭旧缓存里暂时没有目标楼就永久放弃（否则 fresh 回来后也不会再展开/滚动）
       } else {
         // 已在定位页仍找不到目标楼（locate 后被新评论挤出该页/已删除）：彻底放弃，不再劫持用户翻页
         locateGaveUpRef.current = true
@@ -625,7 +650,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
       }
     })()
     return () => { cancelled = true }
-  }, [scrollToCommentId, locateInfo, comments, replyState, loading, page, fetchComments, api, sortOrder, replyOrder])
+  }, [scrollToCommentId, locateInfo, comments, replyState, loading, page, fetchComments, api, sortOrder, replyOrder, listRefreshTick])
 
   // 滚动到指定评论/回复
   const scrollTimerRef = useRef(null)
@@ -1389,29 +1414,10 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
           },
         }
       })
-      // 缓存优先：楼中楼亦可能来自本地缓存，网络刷新后按同一去重口径补差量
-      if (data.revalidate) {
-        data.revalidate.then(fresh => {
-          if (!fresh) return
-          setReplyState(prev => {
-            const cur = prev[commentId]
-            if (!cur) return prev
-            const curIds = new Set((cur.replies || []).map(r => Number(r.id)))
-            const add = (fresh.replies || []).filter(r => !curIds.has(Number(r.id)))
-            const ancIds = new Set((cur.ancestors || []).map(a => Number(a.id)))
-            const addAnc = (fresh.ancestors || []).filter(a => !ancIds.has(Number(a.id)))
-            if (add.length === 0 && addAnc.length === 0) return prev
-            return {
-              ...prev,
-              [commentId]: {
-                ...cur,
-                replies: [...(cur.replies || []), ...add],
-                ancestors: [...(cur.ancestors || []), ...addAnc],
-              },
-            }
-          })
-        })
-      }
+      // 楼中楼请求是网络优先（见 dbCall.js 的 FALLBACK_ONLY_COMMANDS）：在线时 data 即最新结果；
+      // 只有网络失败才会回退本地缓存且不带 revalidate。原先这里对 revalidate 只做“追加新 id”的
+      // 差量合并，不更新 total/hasMore，也没处理倒序/新回复落在下一页的情况，新回复会一直加载不到；
+      // 既然不再走缓存优先，这里也不再做差量回填。
     } catch {
       setReplyState(prev => ({ ...prev, [commentId]: { ...prev[commentId], loading: false } }))
     }
@@ -1800,6 +1806,13 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
             // 楼中楼"回复谁"只能从内容开头的 @昵称 反推，参与者名单用于匹配含空格的名字
             const threadNames = [c.author_name, ...allReplies.map(x => x.author_name)]
             const isExpanded = rs.expanded
+            // 已加载回复是否仍少于最新 reply_count：旧分页/旧缓存算出的 hasMore=false 不能直接信，
+            // 否则评论列表刷新出新回复后，“加载更多/查看回复”都不会再发起请求
+            const hasMoreReplies = threadHasMoreReplies({
+              replyCount: c.reply_count,
+              hasMore: rs.hasMore,
+              replies: allReplies,
+            })
 
             return (
               <Card key={c.id} id={`comment-${c.id}`} className={styles.commentItem}>
@@ -1980,7 +1993,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
                       {buildReplyTree(c.id, allReplies).map(node => renderReplyNode(node, c, threadNames, 1))}
 
                       {/* 加载更多回复 */}
-                      {rs.hasMore && (
+                      {hasMoreReplies && (
                         <div className={styles.loadMoreRow}>
                           <Button size="small" appearance="subtle" disabled={rs.loading} className={styles.loadMoreBtn} onClick={() => handleLoadReplies(c.id)}>
                             {rs.loading ? t('workshop.loading') : t('workshop.loadMoreReplies', { count: c.reply_count })}
@@ -2006,7 +2019,7 @@ export default function CommentSection({ api, targetId, folderPrefix = 'sfm', sc
                       <div style={{ textAlign: 'center', marginTop: '8px', marginBottom: '12px' }}>
                         <Button size="small" appearance="outline" disabled={rs.loading} className={styles.replyActionBtn} onClick={() => {
                           setReplyState(prev => ({ ...prev, [c.id]: { ...prev[c.id], expanded: true } }))
-                          if (rs.page === 0) handleLoadReplies(c.id)
+                          if (rs.page === 0 || hasMoreReplies) handleLoadReplies(c.id)
                         }}>
                           {rs.loading ? t('workshop.loading') : t('workshop.viewReplies', { count: c.reply_count })}
                         </Button>
