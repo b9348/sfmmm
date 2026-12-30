@@ -290,6 +290,12 @@ export function WinNavigationView({
     if (!item.isEnabled) return
     // 有 children 即为分组（TabNavigation 等调用方只传 children、不显式声明 type）
     if (item.children?.length) {
+      // 紧凑侧栏中点组图标时展开面板，让用户能直接选择子项。
+      if (isCompact && !paneOpen) {
+        togglePane()
+        setExpandedGroups(prev => ({ ...prev, [item.value]: true }))
+        return
+      }
       // 已处于该组所属页面时：只展开/折叠子菜单（源码行为）；
       // 在其他页面时：打开该组页面并展开二级菜单。
       const isOnThisPage = currentValue === item.value || isChildOfGroup(item)

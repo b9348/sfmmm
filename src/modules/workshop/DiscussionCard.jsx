@@ -50,7 +50,7 @@ const useStyles = makeStyles({
   },
 })
 
-export function DiscussionCard({ discussion, onClick, onMouseEnter, onMouseLeave, onMouseDown }) {
+export function DiscussionCard({ list = false, discussion, onClick, onMouseEnter, onMouseLeave, onMouseDown }) {
   const { t } = useTranslation()
   const styles = useStyles()
   const { poll } = discussion
@@ -60,6 +60,7 @@ export function DiscussionCard({ discussion, onClick, onMouseEnter, onMouseLeave
   return (
     <Card
       className={styles.card}
+      style={list ? { minHeight: 0, height: 'auto', gap: '4px', padding: '10px 14px' } : undefined}
       appearance="outline"
       onClick={onClick}
       onMouseEnter={onMouseEnter}
@@ -106,11 +107,11 @@ export function DiscussionCard({ discussion, onClick, onMouseEnter, onMouseLeave
         }
       />
       <div className={styles.cardBody}>
-        {image && (
+        {!list && image && (
           <ImageWithLoading src={image} alt="" variant="thumb" loading="lazy" />
         )}
         {text && (
-          <Text size="small" className={styles.description}>{text}</Text>
+          <Text size="small" className={styles.description} style={list ? { WebkitLineClamp: 1 } : undefined}>{text}</Text>
         )}
       </div>
     </Card>

@@ -14,15 +14,12 @@ import {
   useToastController,
 } from '@fluentui/react-components'
 import {
-  BoxMultiple24Regular,
   Settings24Regular,
   Cloud24Regular,
   Person24Regular,
   SignOut24Regular,
   PersonAccounts24Regular,
   Save24Regular,
-  Heart24Regular,
-  Star24Regular,
   Comment24Regular,
   AlertOn24Regular,
   ArrowSync24Regular,
@@ -32,11 +29,8 @@ import {
   WeatherSunny24Regular,
   WeatherMoon24Regular,
   Desktop24Regular,
-  Braces24Regular,
-  Code24Regular,
   Library24Regular,
   History24Regular,
-  Mail24Regular,
   Password24Regular,
 } from '@fluentui/react-icons'
 import { useAuth } from '../../contexts/useAuth'
@@ -66,7 +60,7 @@ const LAUNCH_VALUE = '__launch'
  * 侧边导航（TabNavigation）——基于 WinUI NavigationView 风格组件实现。
  * 保留原有全部功能：登录/注册、用户菜单、标签切换、启动游戏、版本与更新徽章。
  */
-export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, isNarrow, drawerOpen, onOpenDrawer, onCloseDrawer, updateInfo, onNavigateToSettings, themeMode, onSelectTheme, children }) {
+export function TabNavigation({ discussUnread, value, onChange, isCollapsed, onToggleCollapse, isNarrow, drawerOpen, onOpenDrawer, onCloseDrawer, updateInfo, onNavigateToSettings, themeMode, onSelectTheme, children }) {
   const { t } = useTranslation()
   const { user, isLoggedIn, logout } = useAuth()
   const { detectLegacyAccounts } = useLegacyAccount()
@@ -85,6 +79,7 @@ export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, 
   // 返回键/鼠标侧键：窄屏抽屉打开时先收起抽屉
   useMouseBackButton(onCloseDrawer, { active: isNarrow && !!drawerOpen })
   // 当前选中的 workshop 子项值（如 workshop:my），用于让 active 蓝标定位到子菜单
+  const [lastModTab, setLastModTab] = useState('mods')
   const [subValue, setSubValue] = useState(null)
   // 启动时查询一次未读通知数
   useEffect(() => {
@@ -100,8 +95,9 @@ export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, 
     const syncSubValueFromHash = () => {
       const h = window.location.hash
       let next = null
-      const m = h.match(/^#\/(workshop|localmods|notify)\/(\w+)/)
+      const m = h.match(/^#\/(workshop|localmods)\/(\w+)/)
       if (m) {
+        if (m[1] === 'localmods' && ['mods', 'v1', 'v2'].includes(m[2])) setLastModTab(m[2])
         next = `${m[1]}:${m[2]}`
       } else if (/^#\/discuss\//.test(h)) {
         next = 'workshop:discuss'
@@ -119,33 +115,19 @@ export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, 
   }, [value])
 
   const menuItems = [
-    // 本地模组（含存档）整组是桌面独占：手机端没有游戏目录、不能解压安装，
-    // 也就不展示这一项及其子菜单
-    ...(isMobile ? [] : [{
-      value: 'localmods',
-      label: t('nav.localmods'),
-      icon: <BoxMultiple24Regular />,
-      badge: formatBadge(updateCounts.total),
-      // 子菜单收纳本地模组 tab（mods/v1/v2/saves），
-      // 与 LocalMods 页面 hash 路由 #/localmods/<tab> 对齐
-      children: [
-        { value: 'localmods:mods', label: t('nav.mods'), icon: <Library24Regular />, badge: formatBadge(updateCounts.mods) },
-        { value: 'localmods:v1', label: t('nav.v1'), icon: <Braces24Regular />, badge: formatBadge(updateCounts.v1) },
-        { value: 'localmods:v2', label: t('nav.v2'), icon: <Code24Regular />, badge: formatBadge(updateCounts.v2) },
-        { value: 'localmods:saves', label: t('nav.saves'), icon: <Save24Regular /> },
-      ],
-    }]),
+    ...(isMobile ? [] : [
+      { value: 'localmods:mods', label: t('nav.mods'), icon: <Library24Regular />, badge: formatBadge(updateCounts.total) },
+      { value: 'localmods:saves', label: t('nav.saves'), icon: <Save24Regular /> },
+    ]),
     // { value: 'import-export', label: '导入/导出', icon: <ArrowSwap24Regular /> },
     {
       value: 'workshop',
       label: t('nav.workshop'),
       icon: <Cloud24Regular />,
-      // 子菜单对应创意工坊页面顶部 tab（browse/discuss/my/records），
-      // 图标与 Workshop 页面 TabList 保持一致。
       // 「订阅记录」依赖桌面下载安装任务表，手机端不展示
       children: [
         { value: 'workshop:browse', label: t('workshop.cloud'), icon: <Cloud24Regular /> },
-        { value: 'workshop:discuss', label: t('nav.discuss'), icon: <Comment24Regular /> },
+        { value: 'workshop:discuss', label: t('nav.discuss'), icon: <Comment24Regular />, badge: discussUnread ? '•' : undefined },
         ...(isWindows ? [{ value: 'workshop:f95', label: t('f95.title'), icon: <Library24Regular /> }] : []),
         { value: 'workshop:my', label: t('workshop.mine'), icon: <Person24Regular /> },
         ...(isMobile ? [] : [{ value: 'workshop:records', label: t('nav.subscriptions'), icon: <ArrowSync24Regular /> }]),
@@ -155,37 +137,12 @@ export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, 
       value: 'notify',
       label: t('nav.notify'),
       icon: <AlertOn24Regular />,
-      // 一级 badge = 各二级 badge 总和；点赞/评分无未读概念
+      // 通知入口显示总数，具体类型的未读数在通知页头展示。
       badge: (unread.applications + unread.notifications + unread.messages) > 0
         ? (unread.applications + unread.notifications + unread.messages > 99
           ? '99+'
           : unread.applications + unread.notifications + unread.messages)
         : undefined,
-      // 子菜单对应通知页顶部 5 个 tab（replies/apps/likes/rates/inbox），
-      // 图标与 NotifyPage 页面 TabList 保持一致
-      children: [
-        {
-          value: 'notify:replies',
-          label: t('nav.replies'),
-          icon: <Comment24Regular />,
-          badge: unread.notifications > 0 ? (unread.notifications > 99 ? '99+' : unread.notifications) : undefined,
-        },
-        {
-          value: 'notify:apps',
-          label: t('nav.apps'),
-          icon: <PersonAccounts24Regular />,
-          badge: unread.applications > 0 ? (unread.applications > 99 ? '99+' : unread.applications) : undefined,
-        },
-        { value: 'notify:likes', label: t('nav.likes'), icon: <Heart24Regular /> },
-        ...(isWindows ? [{ value: 'notify:f95likes', label: t('f95.givenLikes'), icon: <Heart24Regular /> }] : []),
-        { value: 'notify:rates', label: t('nav.rates'), icon: <Star24Regular /> },
-        {
-          value: 'notify:inbox',
-          label: t('nav.inbox'),
-          icon: <Mail24Regular />,
-          badge: unread.messages > 0 ? (unread.messages > 99 ? '99+' : unread.messages) : undefined,
-        },
-      ],
     },
   ]
 
@@ -216,7 +173,7 @@ export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, 
     }
   }
 
-  // 菜单选择：启动游戏只执行动作；workshop:* / localmods:* / notify:* 子项切换对应页面内部 tab；
+  // 菜单选择：启动游戏只执行动作；workshop:* / localmods:* 子项切换对应页面内部 tab；
   // 其余切换标签页
   const handleSelect = (selected) => {
     // 窄屏抽屉：选中任意一项后收起，把画面交还给内容区
@@ -225,16 +182,15 @@ export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, 
       handleLaunchGame()
       return
     }
-    // 分组子项值形如 <group>:<tab>（含冒号），如 workshop:my、localmods:v1、notify:replies；
-    // 组头本身（workshop / localmods / notify，无冒号）走普通切页分支
+    // 工坊子项和本地入口沿用原有的 #/<group>/<tab> 路由。
     const sepIdx = selected.indexOf(':')
     if (sepIdx > 0) {
       const groupPrefix = selected.slice(0, sepIdx)
-      if (['workshop', 'localmods', 'notify'].includes(groupPrefix)) {
+      if (['workshop', 'localmods'].includes(groupPrefix)) {
         // 与对应页面的 hash 路由 #/<group>/<tab> 对齐，切换内部 tab；
         // 同时记录子项值，使组件蓝标定位到二级菜单项
         setSubValue(selected)
-        const sub = selected.slice(sepIdx + 1)
+        const sub = selected === 'localmods:mods' ? lastModTab : selected.slice(sepIdx + 1)
         window.location.hash = `#/${groupPrefix}/${sub}`
         onChange(groupPrefix)
         return
@@ -395,7 +351,9 @@ export function TabNavigation({ value, onChange, isCollapsed, onToggleCollapse, 
     <WinNavigationView
       menuItems={menuItems}
       footerMenuItems={footerMenuItems}
-      selectedValue={['workshop', 'localmods', 'notify'].includes(value) && subValue ? subValue : value}
+      selectedValue={value === 'saves' ? 'localmods:saves' : value === 'localmods'
+        ? (subValue === 'localmods:saves' ? subValue : 'localmods:mods')
+        : value === 'workshop' ? (subValue?.startsWith('workshop:') ? subValue : 'workshop:browse') : value}
       onSelect={handleSelect}
       paneTitle={isNarrow || !isCollapsed ? 'SFMMM' : ''}
       displayMode={isNarrow ? 'LeftMinimal' : 'Left'}

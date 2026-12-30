@@ -49,39 +49,32 @@ const useStyles = makeStyles({
     flexDirection: 'column',
   },
   item: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: '24px',
+    display: 'grid',
+    gridTemplateColumns: '240px minmax(0, 1fr)',
+    alignItems: 'start',
+    gap: '4px 24px',
     padding: '14px 4px',
-    // 窄窗口（≈移动端宽度）适配：240px 固定标签列与控件列并排时，控件会被挤到
-    // 溢出页面（出现整页横向滚动），改为标签在上、控件在下的堆叠布局
     '@media (max-width: 768px)': {
-      flexDirection: 'column',
+      gridTemplateColumns: 'minmax(0, 1fr)',
       gap: '8px',
       padding: '12px 4px',
     },
   },
-  itemLabel: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '2px',
-    width: '240px',
-    flexShrink: 0,
-    '@media (max-width: 768px)': {
-      // 堆叠后标签列不再需要固定宽度占位，交给整行
-      width: 'auto',
-    },
-  },
+  itemLabel: { display: 'contents' },
   itemTitle: {
     fontSize: tokens.fontSizeBase300,
     color: tokens.colorNeutralForeground1,
   },
   itemDesc: {
+    gridColumn: '1 / -1',
+    overflowWrap: 'anywhere',
     fontSize: tokens.fontSizeSmall,
     color: tokens.colorNeutralForeground3,
   },
   itemControl: {
-    flex: 1,
+    gridColumn: '2',
+    gridRow: '1',
+    '@media (max-width: 768px)': { gridColumn: '1', gridRow: 'auto' },
     minWidth: 0,
     display: 'flex',
     alignItems: 'center',
@@ -89,7 +82,9 @@ const useStyles = makeStyles({
     flexWrap: 'wrap',
   },
   itemControlStack: {
-    flex: 1,
+    gridColumn: '2',
+    gridRow: '1',
+    '@media (max-width: 768px)': { gridColumn: '1', gridRow: 'auto' },
     minWidth: 0,
     display: 'flex',
     flexDirection: 'column',

@@ -1,3 +1,4 @@
+import { classifyPost, filterGame } from './gameFilter'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -104,7 +105,7 @@ const useStyles = makeStyles({
  * 发帖与回复（含楼中楼）分为两个独立分区，各自按 created_at 倒序；
  * 点击跳转讨论详情，回复条目定位到对应楼层。
  */
-export function MyDiscussions({ userId, isLoggedIn, onOpenDiscussion, active = true }) {
+export function MyDiscussions({ game = 'all', userId, isLoggedIn, onOpenDiscussion, active = true }) {
   const { t } = useTranslation()
   const styles = useStyles()
 
@@ -250,7 +251,7 @@ export function MyDiscussions({ userId, isLoggedIn, onOpenDiscussion, active = t
         <Text className={styles.meta} size="small">({items.length})</Text>
       </div>
       {items.length === 0 ? (
-        <Text className={styles.sectionEmpty}>{t(emptyKey)}</Text>
+        <Text className={styles.sectionEmpty}>{t(game === 'all' ? emptyKey : 'workshop.gameEmpty')}</Text>
       ) : (
         <div className={styles.list}>
           {items.map(item => renderCard(item, kind))}
@@ -259,6 +260,7 @@ export function MyDiscussions({ userId, isLoggedIn, onOpenDiscussion, active = t
     </div>
   )
 
+  const classify = item => classifyPost(item.title, item.text)
   const isEmpty = posts.length === 0 && replies.length === 0
 
   return (
@@ -280,8 +282,8 @@ export function MyDiscussions({ userId, isLoggedIn, onOpenDiscussion, active = t
         <EmptyState title={t('discussion.noMyPosts')} description={t('discussion.noMyReplies')} />
       ) : (
         <div className={styles.columns}>
-          {renderSection('discussion.myPosts', 'discussion.noMyPosts', posts, 'post')}
-          {renderSection('discussion.myReplies', 'discussion.noMyReplies', replies, 'reply')}
+          {renderSection('discussion.myPosts', 'discussion.noMyPosts', filterGame(posts, game, classify), 'post')}
+          {renderSection('discussion.myReplies', 'discussion.noMyReplies', filterGame(replies, game, classify), 'reply')}
         </div>
       )}
     </div>

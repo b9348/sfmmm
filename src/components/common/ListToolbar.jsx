@@ -277,7 +277,7 @@ export function ListToolbar({
             </div>
           </>
         )}
-        <ItemsPerRowControl value={itemsPerRow} onChange={onItemsPerRowChange} disabled={disabled} />
+        {itemsPerRow != null && <ItemsPerRowControl value={itemsPerRow} onChange={onItemsPerRowChange} disabled={disabled} />}
         {showTopHint && (
           <span
             className={styles.topHint}

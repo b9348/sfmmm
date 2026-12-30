@@ -396,6 +396,7 @@ function App() {
   const { t } = useTranslation()
   const [uninstallTarget, setUninstallTarget] = useState(null)
   const [uninstalling, setUninstalling] = useState(false)
+  const [discussUnread, setDiscussUnread] = useState(false)
   const [modListKey, setModListKey] = useState(0)
   // 漫游引导：看过一次就不再弹（记录在 SQLite config 表，跨版本/跨 WebView 缓存稳定）。
   // 判断依据是 guideId 是否存在于已看映射，而非版本号相等——按版本比较会导致每次升级都重复弹出。
@@ -665,6 +666,7 @@ function App() {
                   <TitleBar />
                   <div className={styles.appShell}>
                     <TabNavigation
+                      discussUnread={discussUnread}
                       value={activeTab}
                       onChange={handleTabChange}
                       isCollapsed={sidebarCollapsed}
@@ -693,7 +695,7 @@ function App() {
                         {activeTab === 'localmods' && <LocalMods key={`localmods-${state.config?.game_path || ''}-${modListKey}`} config={state.config} onUninstall={handleUninstallMod} />}
                         {activeTab === 'saves' && <SaveManagement config={state.config} />}
                         {activeTab === 'import-export' && <ImportExport config={state.config} />}
-                        {activeTab === 'workshop' && <Workshop initialModId={navTarget?.modId} initialCommentId={navTarget?.commentId} onConsumeNavTarget={() => setNavTarget(null)} />}
+                        {activeTab === 'workshop' && <Workshop onDiscussUnreadChange={setDiscussUnread} initialModId={navTarget?.modId} initialCommentId={navTarget?.commentId} onConsumeNavTarget={() => setNavTarget(null)} />}
                         {activeTab === 'notify' && <NotifyPage onNavigate={(entity, targetId, commentId) => {
                           if (entity === 'discussion') {
                             // 讨论区通知：设置 #/discuss/<id>?comment=<cid>，Workshop hashchange 自动切到讨论区并打开对应楼层

@@ -11,7 +11,8 @@ import { Save24Regular, ArrowLeft24Regular, Info16Regular, Warning24Regular } fr
 import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { useAuth } from '../../../contexts/useAuth'
 import { LanguageTranslationBlock } from '../LanguageTranslationBlock'
-import { CategorySelect, ConfirmDialog, BackButton, ProgressModal, FloatingActions, RequiredMark } from '../../../components'
+import { ConfirmDialog, BackButton, ProgressModal, FloatingActions, RequiredMark } from '../../../components'
+import { ModGameFields } from './ModGameFields'
 import PermissionSettings from '../PermissionSettings'
 import { ModFilePatchPanel } from './ModFilePatchPanel'
 import { KeepaliveLight } from '../../../components/common/KeepaliveLight'
@@ -126,9 +127,8 @@ export function ModEditorView({ mode, onClose, editor }) {
   const {
     modId,
     modKey, setModKey,
-    category, setCategory,
+    game, category, setGameAndCategory,
     isOriginal, setIsOriginal,
-    isSfm, setIsSfm,
     translations, langList, availableLangs,
     addLang, setAddLang,
     permissions, setPermissions,
@@ -286,33 +286,17 @@ export function ModEditorView({ mode, onClose, editor }) {
               label={t('workshop.isOriginalLabel')}
               style={{ whiteSpace: 'nowrap' }}
             />
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <Checkbox
-                size="small"
-                checked={!isSfm}
-                disabled={busy || (isEdit && !canEditModInfo)}
-                onChange={(_, d) => setIsSfm(!d.checked)}
-                label={t('workshop.nonSfmLabel')}
-                style={{ whiteSpace: 'nowrap' }}
-              />
-              <Tooltip
-                content={<span style={{ whiteSpace: 'pre-line', display: 'inline-block', maxWidth: 320 }}>{t('workshop.nonSfmTooltip')}</span>}
-                relationship="description"
-                positioning="below-start"
-              >
-                <Info16Regular style={{ color: tokens.colorNeutralForeground3, cursor: 'help', flexShrink: 0 }} tabIndex={0} />
-              </Tooltip>
-            </div>
           </div>
         </div>
 
         <div className={styles.formRow}>
-          <Text className={styles.formLabel}>{t('workshop.type')}</Text>
-          {isEdit ? (
-            <CategorySelect value={category} onChange={setCategory} disabled={!canEditModInfo} />
-          ) : (
-            <CategorySelect value={category} onChange={setCategory} />
-          )}
+          <ModGameFields
+            game={game}
+            category={category}
+            onChange={setGameAndCategory}
+            disabled={!canEditModInfo || busy || patchBusy || !!uploadingLang}
+            hasPendingFiles={hasUnsavedPatch || Object.values(modFiles).some(files => files?.length)}
+          />
         </div>
 
         <PermissionSettings value={permissions} onChange={setPermissions} disabled={busy || (isEdit && !userPermissions?.is_author)} />

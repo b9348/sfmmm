@@ -1,17 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge, Button, TabList, Tab, Tooltip, makeStyles, tokens } from '@fluentui/react-components'
-import {
-  ArrowSync24Regular,
-  BoxMultiple24Regular,
-  Folder24Regular,
-  DocumentFolder24Regular,
-  Save24Regular,
-} from '@fluentui/react-icons'
+import { ArrowSync24Regular } from '@fluentui/react-icons'
 import { MissionFolder } from '../missions'
 import { SaveManagement } from '../saves'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
-import { NarrowMenuButton } from '../../components/common/NarrowMenuButton'
+import { GameBar } from '../../components/common/GameBar'
+import { useListMode } from '../../hooks/useListMode'
 import { useUserNav } from '../../contexts/useUserNav'
 import { useUpdateCenter } from '../../contexts/UpdateCenterContext'
 import { formatBadge, tabForCategory } from '../../utils/updateBadge'
@@ -25,32 +20,10 @@ const useStyles = makeStyles({
     minHeight: 0,
     gap: '8px',
   },
-  // 窄屏的汉堡按钮和四个页签并排放在这一行里
-  tabsRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '4px',
-    flexShrink: 0,
-    minWidth: 0,
-  },
   tabs: {
-    flex: '1 1 auto',
-    minWidth: 0,
-    // 窄窗口（≈移动端宽度）适配：页签不换行也不收缩，放不下会把整页撑出横向滚动，
-    // 改成页签条自己横向滑动 + 细滚动条兜底
-    overflowX: 'auto',
-    overflowY: 'hidden',
-    scrollbarWidth: 'thin',
-    '&::-webkit-scrollbar': {
-      height: '4px',
-    },
-    '&::-webkit-scrollbar-thumb': {
-      backgroundColor: tokens.colorNeutralStroke1,
-      borderRadius: '2px',
-    },
-    '&::-webkit-scrollbar-track': {
-      backgroundColor: 'transparent',
-    },
+    flexShrink: 0,
+    '& [role="tab"]': { minWidth: '64px' },
+    '& [role="tab"] + [role="tab"]': { borderLeft: '1px solid ' + tokens.colorNeutralStroke2 },
   },
   updateButton: {
     flexShrink: 0,
@@ -74,13 +47,13 @@ const PAGE_STALE_MS = 15 * 60_000
 
 /**
  * 本地模组页：内部 TabList 收纳 [模组, v1, v2] 三个 tab，
- * 与创意工坊页同构（hash 路由 #/localmods/<tab>，侧边栏分组子菜单联动）。
+ * 与创意工坊页同构（hash 路由 #/localmods/<tab>，侧边栏模组和存档联动）。
  * 仅挂载当前 tab 对应的 MissionFolder（切 tab 用 key 隔离状态）。
  */
 export function LocalMods({ config, onUninstall, refreshKey }) {
   const { t } = useTranslation()
   const styles = useStyles()
-  // 窄屏（≈移动端宽度）：页签去掉图标并用 small 尺寸，四个页签在 375px 下能排满一行
+  const [list, setList] = useListMode('local')
   const isNarrow = useMediaQuery('(max-width: 768px)')
   const { counts, refresh, checking } = useUpdateCenter()
   const { openMod } = useUserNav()
@@ -132,7 +105,7 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 侧边栏「本地模组」子菜单点击会设置 hash（#/localmods/<tab>），
+  // 侧边栏点击会设置 hash（#/localmods/<tab>），
   // 监听 hashchange 同步内部 tab 与待定位 mod_key（外部跳转可携带 ?mod=<key>）。
   useEffect(() => {
     const onHashChange = () => {
@@ -160,20 +133,7 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
 
   return (
     <div className={styles.root}>
-      <div className={styles.tabsRow}>
-        <NarrowMenuButton />
-        <TabList
-          ref={tabsRef}
-          className={styles.tabs}
-          size={isNarrow ? 'small' : 'medium'}
-          selectedValue={subTab}
-          onTabSelect={handleTabSelect}
-        >
-          <Tab value="mods" icon={isNarrow ? undefined : <BoxMultiple24Regular />}>{t('nav.mods')}</Tab>
-          <Tab value="v1" icon={isNarrow ? undefined : <Folder24Regular />}>{t('nav.v1')}</Tab>
-          <Tab value="v2" icon={isNarrow ? undefined : <DocumentFolder24Regular />}>{t('nav.v2')}</Tab>
-          <Tab value="saves" icon={isNarrow ? undefined : <Save24Regular />}>{t('nav.saves')}</Tab>
-        </TabList>
+      <GameBar local game="sfm" list={list} onListChange={subTab === 'saves' ? undefined : setList}>
         <Tooltip content={t('mods.updateCenter.button')} relationship="label">
           <Button
             className={styles.updateButton}
@@ -185,11 +145,22 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
           >
             {!isNarrow && t('mods.updateCenter.button')}
             {counts.total > 0 && (
-              <Badge appearance="filled" color="brand" size="small">{formatBadge(counts.total)}</Badge>
+              <Badge appearance="filled" color="brand" size="small" style={{ marginLeft: 5 }}>{formatBadge(counts.total)}</Badge>
             )}
           </Button>
         </Tooltip>
-      </div>
+      </GameBar>
+      {subTab !== 'saves' && (
+        <TabList ref={tabsRef} className={styles.tabs} size="small"
+          aria-label={t('workshop.type')} selectedValue={subTab} onTabSelect={handleTabSelect}>
+          {Object.keys(SUBFOLDER_BY_TAB).map(key => (
+            <Tab key={key} value={key}>
+              {key === 'mods' ? 'DLL' : key.toUpperCase()}
+              {counts[key] > 0 && <Badge size="small" style={{ marginLeft: 5 }}>{formatBadge(counts[key])}</Badge>}
+            </Tab>
+          ))}
+        </TabList>
+      )}
 
       <div className={styles.content}>
         {subTab === 'saves' ? (
@@ -197,6 +168,7 @@ export function LocalMods({ config, onUninstall, refreshKey }) {
         ) : (
           <MissionFolder
             key={`localmods-${subTab}-${config?.game_path || ''}-${refreshKey || 0}`}
+            list={list}
             config={config}
             subfolder={SUBFOLDER_BY_TAB[subTab]}
             onUninstall={onUninstall}

@@ -1,3 +1,4 @@
+import { classifyPost, filterGame } from '../workshop/gameFilter'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { invoke } from '@tauri-apps/api/core'
@@ -142,7 +143,7 @@ function isRunning(status) {
 // （dll/folder/composite 都在 BepInEx/plugins 下 → mods；v1/v2 各自对应）
 const LOCAL_TAB_BY_CATEGORY = { v1: 'v1', v2: 'v2' }
 
-function SubscriptionRecords({ active = true }) {
+function SubscriptionRecords({ game = 'all', active = true }) {
   const { t } = useTranslation()
   const styles = useStyles()
   const { openMod, openLocalMods } = useUserNav()
@@ -331,8 +332,11 @@ function SubscriptionRecords({ active = true }) {
   const doneCount = tasks.filter(t => t.status === 'done').length
   const failedCount = tasks.filter(t => t.status === 'failed').length
   // 已退订记录单独一个页签，避免与正常订阅记录混排
-  const activeTasks = tasks.filter(t => t.status !== 'uninstalled')
-  const uninstalledTasks = tasks.filter(t => t.status === 'uninstalled')
+  const filtered = filterGame(tasks, game, task => classifyPost(
+    [task.modKey, task.displayName, task.translations?.[task.langCode]?.name].join(' '), task.description,
+  ))
+  const activeTasks = filtered.filter(t => t.status !== 'uninstalled')
+  const uninstalledTasks = filtered.filter(t => t.status === 'uninstalled')
   const visibleTasks = listTab === 'uninstalled' ? uninstalledTasks : activeTasks
 
   const renderTask = (task) => {
@@ -460,7 +464,7 @@ function SubscriptionRecords({ active = true }) {
           <div className={styles.list}>
             {visibleTasks.length === 0 ? (
               <Text className={styles.tabEmpty}>
-                {listTab === 'uninstalled'
+                {game !== 'all' ? t('workshop.gameEmpty') : listTab === 'uninstalled'
                   ? t('subscriptions.emptyUnsubscribed')
                   : t('subscriptions.empty')}
               </Text>

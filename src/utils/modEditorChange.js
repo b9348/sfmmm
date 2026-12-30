@@ -37,24 +37,25 @@ export function samePermissions(a, b) {
 }
 
 /**
- * 编辑页是否只改了 `is_sfm`、其它可提交内容与进入编辑页时完全一致。
+ * 编辑页是否只改了游戏、其它可提交内容与进入编辑页时完全一致。
  * 用于走轻量保存，避免触发清单自愈/文件发布等会刷新 updated_at 的链路。
  */
-export function isSfmOnlyChange({
+export function isGameOnlyChange({
   initialMod,
   initialTranslations,
   initialPermissions,
   modKey,
   category,
   isOriginal,
-  isSfm,
+  initialGame,
+  game,
   translations,
   permissions,
 }) {
   if (!initialMod) return false
   const initialKey = String(initialMod.mod_key || '').trim()
   const currentKey = String(modKey || '').trim()
-  return !!isSfm !== (initialMod.is_sfm !== false)
+  return game !== initialGame
     && currentKey === initialKey
     && (category || 'v1') === (initialMod.category || 'v1')
     && !!isOriginal === !!initialMod.is_original
