@@ -1,9 +1,9 @@
+import { filterGame } from './gameFilter'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   Text,
   Spinner,
   Button,
-  Checkbox,
   tokens,
   makeStyles,
   Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, DialogTrigger,
@@ -93,7 +93,7 @@ const useStyles = makeStyles({
   },
   })
 
-export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget, onDetailOpenChange, active = true }) {
+export function BrowseMods({ game = 'all', list = false, onGameChange, initialModId, initialCommentId, onConsumeNavTarget, onDetailOpenChange, active = true }) {
   const onConsumeRef = useRef(onConsumeNavTarget)
   useEffect(() => { onConsumeRef.current = onConsumeNavTarget }, [onConsumeNavTarget])
   const styles = useStyles()
@@ -113,7 +113,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   const [sortOrder, setSortOrder] = useState('desc')
   const [categoryFilter, setCategoryFilter] = useState('')
   // 仅看 SFM 内容：服务端过滤（与搜索/分类/排序/分页同一口径），不只看当前页
-  const [onlySfm, setOnlySfm] = useState(false)
+  const onlySfm = game === 'sfm'
   const [mods, setMods] = useState([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(() => {
@@ -447,13 +447,13 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   })
 
   // 实际生效的列表视图（区分搜索框里已输入但还没提交的文字）：列表翻页历史以它为准
-  const appliedViewRef = useRef({ page, search, categoryFilter, sortBy, sortOrder, onlySfm })
+  const appliedViewRef = useRef({ page, search, categoryFilter, sortBy, sortOrder, onlySfm, game })
 
   const fetchMods = useCallback(async (p, keyword = search, cat = categoryFilter, sort = sortBy, order = sortOrder, opts = {}) => {
     const { force = false } = opts
-    // 未显式传 onlySfm 时沿用当前勾选状态；切换勾选时显式传入避免闭包读旧值
+    // 分区变化或恢复历史时显式传入服务端筛选参数。
     const sfm = opts.onlySfm !== undefined ? !!opts.onlySfm : onlySfm
-    appliedViewRef.current = { page: p, search: keyword, categoryFilter: cat, sortBy: sort, sortOrder: order, onlySfm: sfm }
+    appliedViewRef.current = { page: p, search: keyword, categoryFilter: cat, sortBy: sort, sortOrder: order, onlySfm: sfm, game: appliedViewRef.current.game }
     // 纪元在缓存命中路径也要递增：否则早先一次请求挂起的 revalidate（旧筛选条件的数据）
     // 会在缓存命中渲染后返回并通过纪元校验，把新筛选条件的列表覆盖回旧结果
     const epoch = ++listEpochRef.current
@@ -461,6 +461,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     if (!force) {
       const cached = peek(p, keyword, cat, sort, order, sfm)
       if (cached) {
+        setLoading(false)
         setMods(cached.mods)
         setTotal(cached.total)
         setPage(cached.page)
@@ -479,12 +480,15 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
       {
         silent: true,
         onError: (e) => {
+          if (epoch !== listEpochRef.current) return
           setError(e)
           setMods([])
           setListOfflineAt(null)
         },
       },
     )
+    // 快速切换分区时，旧请求可能晚于新请求完成。
+    if (epoch !== listEpochRef.current) return
     if (data) {
       setMods(data.mods || [])
       setTotal(data.total || 0)
@@ -511,10 +515,11 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     setCategoryFilter(snap.categoryFilter)
     setSortBy(snap.sortBy)
     setSortOrder(snap.sortOrder)
-    setOnlySfm(snap.onlySfm)
+    appliedViewRef.current = snap
+    onGameChange?.(snap.game)
     setPage(snap.page)
     fetchMods(snap.page, snap.search, snap.categoryFilter, snap.sortBy, snap.sortOrder, { onlySfm: snap.onlySfm })
-  }, [fetchMods])
+  }, [fetchMods, onGameChange])
 
   const recordListView = useListViewHistory({
     // 详情覆盖层、加载态、发布/编辑页打开时不接管侧键，保持它们自己的返回逻辑
@@ -522,6 +527,19 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     getCurrent: () => appliedViewRef.current,
     restore: restoreListView,
   })
+
+  // 仅进入或离开 SFM 时切换服务端参数，其他分区复用当前页。
+  useEffect(() => {
+    const current = appliedViewRef.current
+    if (current.game === game) return
+    const reload = onlySfm !== current.onlySfm
+    const next = { ...current, game, onlySfm, page: reload ? 1 : current.page }
+    recordListView(next)
+    appliedViewRef.current = next
+    if (reload) {
+      fetchMods(1, next.search, next.categoryFilter, next.sortBy, next.sortOrder, { onlySfm })
+    }
+  }, [game, onlySfm, recordListView, fetchMods])
 
   useEffect(() => {
     sessionStorage.setItem('workshop_browse_page', String(page))
@@ -777,7 +795,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
   }
 
   const handleSearchSubmit = (value) => {
-    recordListView({ page: 1, search: value, categoryFilter, sortBy, sortOrder, onlySfm })
+    recordListView({ page: 1, search: value, categoryFilter, sortBy, sortOrder, onlySfm, game })
     setSearch(value)
     setPage(1)
     fetchMods(1, value)
@@ -847,6 +865,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
     return <Spinner size="large" label={t('workshop.loading')} style={{ marginTop: '40px' }} />
   }
 
+  const visibleMods = filterGame(mods, game)
   const totalPages = Math.ceil(total / 20)
 
   return (
@@ -859,7 +878,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
         onSearchChange={setSearch}
         onSearchSubmit={handleSearchSubmit}
         onRefresh={() => {
-          recordListView({ page: 1, search, categoryFilter, sortBy, sortOrder, onlySfm })
+          recordListView({ page: 1, search, categoryFilter, sortBy, sortOrder, onlySfm, game })
           fetchMods(1, search, categoryFilter, sortBy, sortOrder, { force: true })
         }}
         disabled={loading}
@@ -869,20 +888,20 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
         ]}
         sortBy={sortBy}
         onSortByChange={(v) => {
-          recordListView({ page: 1, search, categoryFilter, sortBy: v, sortOrder, onlySfm })
+          recordListView({ page: 1, search, categoryFilter, sortBy: v, sortOrder, onlySfm, game })
           setSortBy(v)
           setPage(1)
           fetchMods(1, search, categoryFilter, v, sortOrder)
         }}
         sortOrder={sortOrder}
         onSortOrderChange={(v) => {
-          recordListView({ page: 1, search, categoryFilter, sortBy, sortOrder: v, onlySfm })
+          recordListView({ page: 1, search, categoryFilter, sortBy, sortOrder: v, onlySfm, game })
           setSortOrder(v)
           saveSortOrder(v)
           setPage(1)
           fetchMods(1, search, categoryFilter, sortBy, v)
         }}
-        itemsPerRow={itemsPerRow}
+        itemsPerRow={list ? undefined : itemsPerRow}
         onItemsPerRowChange={handleItemsPerRowChange}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -892,26 +911,13 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
             includeAll
             disabled={loading}
             onChange={(v) => {
-              recordListView({ page: 1, search, categoryFilter: v, sortBy, sortOrder, onlySfm })
+              recordListView({ page: 1, search, categoryFilter: v, sortBy, sortOrder, onlySfm, game })
               setCategoryFilter(v)
               setPage(1)
               fetchMods(1, search, v, sortBy, sortOrder)
             }}
           />
         </div>
-        <Checkbox
-          size="small"
-          checked={onlySfm}
-          disabled={loading}
-          onChange={(_, d) => {
-            const v = !!d.checked
-            recordListView({ page: 1, search, categoryFilter, sortBy, sortOrder, onlySfm: v })
-            setOnlySfm(v)
-            setPage(1)
-            fetchMods(1, search, categoryFilter, sortBy, sortOrder, { onlySfm: v })
-          }}
-          label={t('workshop.onlySfmLabel')}
-        />
       </ListToolbar>
 
       {gate.status === 'blocked' && (
@@ -928,9 +934,11 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
           />
         ) : (
           <>
-            <div ref={gridRef} className={styles.grid} style={{ gridTemplateColumns: `repeat(${gridColumns}, 1fr)` }}>
-              {mods.map(mod => (
+            {visibleMods.length === 0 && <EmptyState title={t('workshop.gameEmpty')} />}
+            <div ref={gridRef} data-mod-list={list || undefined} className={styles.grid} style={{ gridTemplateColumns: `repeat(${list ? 1 : gridColumns}, minmax(0, 1fr))` }}>
+              {visibleMods.map(mod => (
                 <ModCard
+                  list={list}
                   key={mod.id}
                   mod={mod}
                   installState={resolveModInstallState(mod, installedByKey.get(mod.mod_key), uiLang)}
@@ -975,7 +983,7 @@ export function BrowseMods({ initialModId, initialCommentId, onConsumeNavTarget,
               page={page}
               totalPages={totalPages}
               onChange={(p) => {
-                recordListView({ page: p, search, categoryFilter, sortBy, sortOrder, onlySfm })
+                recordListView({ page: p, search, categoryFilter, sortBy, sortOrder, onlySfm, game })
                 setPage(p)
                 fetchMods(p)
               }}

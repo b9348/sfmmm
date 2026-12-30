@@ -1,3 +1,5 @@
+import { classifyMod } from './gameFilter'
+import './modList.css'
 import { useTranslation } from 'react-i18next'
 import {
   Badge, Card, Text,
@@ -194,9 +196,10 @@ const useStyles = makeStyles({
   },
 })
 
-export function ModCard({ mod, onClick, onMouseEnter, onMouseLeave, onMouseDown, actions, installState }) {
+export function ModCard({ list = false, mod, onClick, onMouseEnter, onMouseLeave, onMouseDown, actions, installState }) {
   const { t } = useTranslation()
   const styles = useStyles()
+  const game = classifyMod(mod)
   const files = mod.files || []
   const title = mod.display_name || mod.mod_key
   const timeText = mod.updated_at && mod.updated_at > mod.created_at
@@ -205,6 +208,7 @@ export function ModCard({ mod, onClick, onMouseEnter, onMouseLeave, onMouseDown,
 
   return (
     <Card
+      data-mod-row={list || undefined}
       className={mergeClasses(styles.card, mod.is_original && styles.cardOriginal)}
       appearance="outline"
       onClick={onClick}
@@ -212,27 +216,27 @@ export function ModCard({ mod, onClick, onMouseEnter, onMouseLeave, onMouseDown,
       onMouseLeave={onMouseLeave}
       onMouseDown={onMouseDown}
     >
-      <div className={styles.headerBlock}>
-        <div className={styles.headerTop}>
+      <div className={styles.headerBlock} data-slot="headerBlock">
+        <div className={styles.headerTop} data-slot="headerTop">
           <div className={styles.identityLeft}>
             <Text className={styles.keyText} truncate>{mod.mod_key}</Text>
-            <Text className={styles.time}>{timeText}</Text>
+            <Text className={styles.time} data-slot="time">{timeText}</Text>
           </div>
-          <div className={styles.identityRight}>
+          <div className={styles.identityRight} data-slot="identityRight">
             <UserAvatar avatar={mod.author_avatar} name={mod.author_name} size={HEADER_AVATAR_SIZE} userId={mod.author_id} />
             <Text className={styles.author} truncate>{mod.author_name}</Text>
           </div>
         </div>
-        <div className={styles.titleRow}>
+        <div className={styles.titleRow} data-slot="titleRow">
           <CategoryBadge category={mod.category} style={{ flexShrink: 0 }} />
-          <Text className={styles.title} truncate>{title}</Text>
+          <Text className={styles.title} data-slot="title" truncate>{title}</Text>
         </div>
       </div>
-      <div className={styles.cardBody}>
-        <Text size="small" className={styles.description}>
+      <div className={styles.cardBody} data-slot="cardBody">
+        <Text size="small" className={styles.description} data-slot="description">
           {mod.description ? <MarkdownInline markdown={mod.description} /> : '\u00A0'}
         </Text>
-        {files.length > 0 && (
+        {!list && files.length > 0 && (
           <div className={styles.files}>
             {files.slice(0, MAX_FILE_ROWS).map(f => {
               const langName = mod.translations?.[f.lang_code]?.name || mod.display_name
@@ -246,12 +250,11 @@ export function ModCard({ mod, onClick, onMouseEnter, onMouseLeave, onMouseDown,
           </div>
         )}
       </div>
-      <div className={styles.footer}>
-        {mod.is_sfm === false && (
-          <Badge size="small" appearance="tint" color="warning" style={{ flexShrink: 0 }}>
-            {t('workshop.nonSfmBadge')}
-          </Badge>
-        )}
+      <div className={styles.footer} data-slot="footer">
+        <Badge size="small" appearance="tint" color={game === 'sfm' ? 'brand' : game === 'other' ? 'informative' : 'success'}
+          title={mod.is_sfm === false ? t('workshop.nonSfmBadge') : undefined}>
+          {game === 'sfm' ? 'SFM' : game === 'roshutsu_h' ? 'Roshutsu_H' : t('workshop.gameOther')}
+        </Badge>
         {mod.rating_count > 0 && (
           <RatingStarsDisplay value={mod.rating_avg} count={mod.rating_count} size="small" compact showCount={false} />
         )}

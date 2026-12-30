@@ -1,3 +1,4 @@
+import { classifyPost } from '../workshop/gameFilter'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, Card, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
   Link, MessageBar, MessageBarBody, Select, Spinner, Switch, Text, makeStyles, mergeClasses, tokens } from '@fluentui/react-components'
@@ -87,7 +88,7 @@ const useStyles = makeStyles({
   cachedLinks: { display: 'grid', gap: tokens.spacingVerticalS, overflowWrap: 'anywhere' },
 })
 
-export function F95Page({ active = true, likedOnly = false }) {
+export function F95Page({ game = 'all', active = true, likedOnly = false }) {
   const { t } = useTranslation()
   const styles = useStyles()
   const browseStyles = useF95BrowseStyles()
@@ -516,6 +517,7 @@ export function F95Page({ active = true, likedOnly = false }) {
     (!likedOnly || (signedIn && given.posts.has(entry.id) &&
       (entry.kind === 'reply' || isModTopic(entry.thread.title)))) &&
     (source === 'all' || entry.kind === source) &&
+    (game === 'all' || classifyPost(entry.modTitle || entry.title, entry.preview, 'sfm') === game) &&
     [entry.title, entry.thread.title, entry.preview, entry.modTitle ?? ''].some(value => value.toLocaleLowerCase().includes(filter)),
   )
   cards.sort((a, b) =>

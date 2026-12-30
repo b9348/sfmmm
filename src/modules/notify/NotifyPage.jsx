@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { makeStyles, Button, Switch } from '@fluentui/react-components'
+import { makeStyles, Button, Switch, TabList, Tab, Badge } from '@fluentui/react-components'
 import {
   Comment24Regular,
   Heart24Regular,
@@ -16,7 +16,7 @@ import ApplicationsPage from '../workshop/ApplicationsPage'
 import MessageInbox from './MessageInbox'
 import { useTabPrefetch } from '../../hooks/useTabPrefetch'
 import { NarrowMenuButton } from '../../components/common/NarrowMenuButton'
-import { GlassTabBar } from '../../components/common/GlassTabBar'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { useNotification } from '../../contexts/NotificationContext'
 import { runTask } from '../../services/appError'
 import { sendTestWinToast } from '../../services/winToast'
@@ -29,34 +29,12 @@ const useStyles = makeStyles({
     minHeight: 0,
     gap: '8px',
   },
-  // 窄屏的汉堡按钮和玻璃页签并排放在这一行里；整行吸顶，内容从玻璃下面滚过去
-  tabsRow: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    display: 'flex',
-    alignItems: 'center',
-    gap: '4px',
-    flexShrink: 0,
-    minWidth: 0,
-    padding: '6px 0 6px',
-  },
-  tabs: {
-    flex: '1 1 auto',
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-    padding: '4px 2px',
-    // 不再横向滚动：放不下时 GlassTabBar 自动切图标页签，
-    // 避免玻璃条被窗口边缘切断 + 页面多出一条横向滚动条。
-    overflow: 'visible',
-  },
+  tabsRow: { display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 },
+  tabs: { flex: 1, minWidth: 0, overflowX: 'auto', scrollbarWidth: 'thin' },
   content: {
     flex: 1,
     minHeight: 0,
     overflow: 'auto',
-    // 玻璃条给折射镜头留的「房间」会横向伸出条外，窗口极窄时宁可裁掉
-    // 这一段透明区，也不要冒出页面级横向滚动条
     overflowX: 'hidden',
     // 垂直滚动条出现/消失会改变可用宽度，页签按宽度均分就会跟着「变形」；
     // 常驻一条滚动条槽，宽度恒定
@@ -74,35 +52,35 @@ const useStyles = makeStyles({
   },
 })
 
-// 顺序与页签条/侧边栏一致（F95 已点赞在点赞之后、评分之前）
 const TABS = ['replies', 'apps', 'likes', 'f95likes', 'rates', 'inbox']
+const STANDARD_TABS = TABS.filter(tab => tab !== 'f95likes')
 
 /**
- * 通知页：顶部用 glisse 液态玻璃页签收纳 [回复, 申请, 点赞, F95 已点赞, 评分, 站内信] 六个 tab，
- * 与创意工坊/本地模组同构（hash 路由 #/notify/<tab>，侧边栏分组子菜单联动）。
+ * 通知入口显示总未读数，页头按类型切换并保留 #/notify/<tab> 路由。
  * 默认仍是回复；站内信复用 MessageInbox，申请/回复复用 ApplicationsPage（panel 单 section）。
  * 通过 useTabPrefetch 预加载下一个 tab，切换即时展示。
  */
 export function NotifyPage({ onNavigate }) {
   const { t } = useTranslation()
   const { isWindows } = usePlatform()
+  const tabs = isWindows ? TABS : STANDARD_TABS
   const styles = useStyles()
   // 桌面通知开关的真源在 NotificationContext（Rust 侧只拿它的快照）
-  const { winToastEnabled, toggleWinToast } = useNotification()
+  const { unread, winToastEnabled, toggleWinToast } = useNotification()
   const [toastBusy, setToastBusy] = useState(false)
   const [testBusy, setTestBusy] = useState(false)
 
   // 从 URL hash 恢复 tab（Ctrl+R 刷新后保持）
-  const getInitialTab = () => {
+  const getInitialTab = useCallback(() => {
     const m = window.location.hash.match(/^#\/notify\/(\w+)/)
-    return m && TABS.includes(m[1]) ? m[1] : 'replies'
-  }
+    return m && tabs.includes(m[1]) ? m[1] : 'replies'
+  }, [tabs])
   const [subTab, setSubTab] = useState(getInitialTab)
   // 预加载链：当前 tab 激活时预挂载下一个 tab（按 TABS 顺序），切换即时展示
-  const { mounted } = useTabPrefetch(subTab, TABS)
+  const { mounted } = useTabPrefetch(subTab, tabs)
 
-  // 页签列表给玻璃组件：文案随 i18n / 平台变化，useMemo 保持数组引用稳定，
-  // GlassTabBar 的宽度测量只在这些真正变化时重跑
+  const narrow = useMediaQuery('(max-width: 768px)')
+  const counts = { replies: unread.notifications, apps: unread.applications, inbox: unread.messages }
   const items = useMemo(() => [
     { value: 'replies', label: t('nav.replies') },
     { value: 'apps', label: t('nav.apps') },
@@ -112,7 +90,6 @@ export function NotifyPage({ onNavigate }) {
     { value: 'inbox', label: t('nav.inbox') },
   ], [t, isWindows])
 
-  // 窄屏图标页签用的图标（宽屏是纯文字页签，不用这套）
   const icons = useMemo(() => ({
     replies: <Comment24Regular />,
     apps: <PersonAccounts24Regular />,
@@ -135,7 +112,6 @@ export function NotifyPage({ onNavigate }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 侧边栏「通知」子菜单点击会设置 hash（#/notify/<tab>），
   // 监听 hashchange 同步内部 tab，保证已在本页时也能切换。
   useEffect(() => {
     const onHashChange = () => {
@@ -144,26 +120,29 @@ export function NotifyPage({ onNavigate }) {
     }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
-  }, [])
+  }, [getInitialTab])
 
-  // 页签在窄窗口放不下时会自动切图标页签（见 GlassTabBar），无需额外滚动逻辑
+  const tabsRef = useRef(null)
+  useEffect(() => {
+    tabsRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [subTab])
 
   return (
     <div className={styles.root}>
+      <div className={styles.tabsRow}>
+        <NarrowMenuButton />
+        <TabList ref={tabsRef} className={styles.tabs} aria-label={t('nav.notify')}
+          size={narrow ? 'small' : 'medium'} selectedValue={subTab}
+          onTabSelect={(_, data) => handleTabSelect(data.value)}>
+          {items.map(({ value, label }) => (
+            <Tab key={value} value={value} icon={narrow ? undefined : icons[value]}>
+              {label}
+              {counts[value] > 0 && <Badge size="small" style={{ marginLeft: 5 }}>{counts[value] > 99 ? '99+' : counts[value]}</Badge>}
+            </Tab>
+          ))}
+        </TabList>
+      </div>
       <div className={styles.content}>
-        <div className={styles.tabsRow}>
-          <NarrowMenuButton />
-          <div className={styles.tabs}>
-            <GlassTabBar
-              ariaLabel={t('nav.notify')}
-              items={items}
-              icons={icons}
-              value={subTab}
-              onValueChange={handleTabSelect}
-            />
-          </div>
-        </div>
-
         {/* 桌面通知：只有 WS 实时帧会弹，页面加载/切页自己拉的列表不会补弹 */}
         {isWindows && (
           <div className={styles.toastRow}>
@@ -197,7 +176,7 @@ export function NotifyPage({ onNavigate }) {
           </div>
         )}
 
-        {TABS.map((tab) => {
+        {tabs.map((tab) => {
           // 未挂载（含未预加载）的 tab 不渲染；已挂载的保持挂载，仅切换显隐
           if (!mounted.has(tab)) return null
           let content
@@ -211,8 +190,6 @@ export function NotifyPage({ onNavigate }) {
           return (
             <div
               key={tab}
-              // 不再给 100% 高度：让页面随内容长高、由外层 content 统一滚动，
-              // 页签行才能真的压在滚动内容之上（玻璃里才有东西可折）
               style={{ display: tab === subTab ? undefined : 'none' }}
             >
               {content}

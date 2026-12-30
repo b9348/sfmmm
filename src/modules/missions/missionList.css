@@ -1,0 +1,45 @@
+.mission-note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.mission-note-text {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 36em;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+}
+[data-mission-card] [data-mission-actions] {
+  flex-wrap: wrap;
+  align-items: center;
+}
+[data-mission-list] [data-mission-card] {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 8px 12px;
+  gap: 6px 12px;
+}
+[data-mission-list] [data-mission-name] {
+  flex: 1 1 200px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+[data-mission-list] [data-mission-card] [data-mission-actions] {
+  margin: 0 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+}

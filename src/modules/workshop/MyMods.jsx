@@ -1,3 +1,4 @@
+import { filterGame } from './gameFilter'
 import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
@@ -50,7 +51,7 @@ const useStyles = makeStyles({
   },
 })
 
-export function MyMods({ active = true, onDetailOpenChange }) {
+export function MyMods({ game = 'all', list = false, onModsVisible, active = true, onDetailOpenChange }) {
   const styles = useStyles()
   const { t } = useTranslation()
   const { user, isLoggedIn } = useAuth()
@@ -65,6 +66,7 @@ export function MyMods({ active = true, onDetailOpenChange }) {
     const m = window.location.hash.match(/[?&]sub=(discussions|comments)\b/)
     return m ? m[1] : 'mods'
   })
+  useEffect(() => { onModsVisible?.(subTab === 'mods') }, [subTab, onModsVisible])
   const [mods, setMods] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -305,6 +307,7 @@ export function MyMods({ active = true, onDetailOpenChange }) {
     )
   }
 
+  const visibleMods = filterGame(mods, game)
   return (
     <div className={styles.root}>
       <TabList
@@ -323,6 +326,7 @@ export function MyMods({ active = true, onDetailOpenChange }) {
       </TabList>
       {subTab === 'discussions' ? (
         <MyDiscussions
+          game={game}
           userId={user.user_id}
           isLoggedIn={isLoggedIn}
           active={active}
@@ -336,6 +340,7 @@ export function MyMods({ active = true, onDetailOpenChange }) {
         />
       ) : subTab === 'comments' ? (
         <MyComments
+          game={game}
           userId={user.user_id}
           isLoggedIn={isLoggedIn}
           active={active}
@@ -347,7 +352,7 @@ export function MyMods({ active = true, onDetailOpenChange }) {
         <Text size="small" className={styles.meta} style={{ flex: 1 }}>
           {t('workshop.modCount', { username: user.username, count: mods.length })}
         </Text>
-        <ItemsPerRowControl value={itemsPerRow} onChange={handleItemsPerRowChange} disabled={loading} />
+        {!list && <ItemsPerRowControl value={itemsPerRow} onChange={handleItemsPerRowChange} disabled={loading} />}
         {!isMobile && (
           <Button size="small" icon={<Add24Regular />} appearance="primary" onClick={() => setShowCreatePage(true)}>
             {t('workshop.publishMod')}
@@ -366,9 +371,11 @@ export function MyMods({ active = true, onDetailOpenChange }) {
             description={t('workshop.uploadHint')}
           />
         ) : (
-        <div ref={gridRef} className={styles.list} style={{ gridTemplateColumns: `repeat(${gridColumns}, 1fr)` }}>
-          {mods.map(mod => (
+        <div ref={gridRef} data-mod-list={list || undefined} className={styles.list} style={{ gridTemplateColumns: `repeat(${list ? 1 : gridColumns}, minmax(0, 1fr))` }}>
+          {visibleMods.length === 0 && <EmptyState title={t('workshop.gameEmpty')} />}
+          {visibleMods.map(mod => (
             <ModCard
+              list={list}
               key={mod.id}
               mod={mod}
               onClick={() => handleDetail(mod)}

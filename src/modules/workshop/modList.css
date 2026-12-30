@@ -1,0 +1,46 @@
+[data-mod-list] {
+  container: mod-list / inline-size;
+  min-width: 0;
+}
+[data-mod-list] > [data-mod-row] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 22%) 220px;
+  gap: 4px 18px;
+  padding: 11px 14px;
+  min-height: 0;
+  height: auto;
+  align-items: center;
+}
+[data-mod-row] [data-slot="headerBlock"] { display: contents; }
+[data-mod-row] [data-slot="headerTop"] { grid-area: 1 / 2 / 3 / 3; }
+[data-mod-row] [data-slot="identityRight"] { max-width: 43%; }
+[data-mod-row] [data-slot="titleRow"] { grid-area: 1 / 1; margin: 0; }
+[data-mod-row] [data-slot="title"],
+[data-mod-row] [data-slot="time"] {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-mod-row] [data-slot="title"] { font-size: 15px; }
+[data-mod-row] [data-slot="cardBody"] { grid-area: 2 / 1; min-width: 0; }
+[data-mod-row] [data-slot="description"] {
+  min-height: 0;
+  -webkit-line-clamp: 1;
+  color: var(--colorNeutralForeground3);
+}
+[data-mod-row] [data-slot="footer"] {
+  grid-area: 1 / 3 / 3 / 4;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 5px;
+}
+@container mod-list (max-width: 900px) {
+  [data-mod-list] > [data-mod-row] { grid-template-columns: minmax(0, 1fr) minmax(150px, 28%); }
+  [data-mod-row] [data-slot="footer"] { grid-area: 3 / 1 / 4 / -1; }
+}
+@container mod-list (max-width: 510px) {
+  [data-mod-list] > [data-mod-row] { grid-template-columns: minmax(0, 1fr); }
+  [data-mod-row] [data-slot="headerTop"] { grid-area: 3 / 1; }
+  [data-mod-row] [data-slot="footer"] { grid-area: 4 / 1; }
+}

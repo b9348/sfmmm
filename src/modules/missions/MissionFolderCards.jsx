@@ -1,3 +1,5 @@
+import { ModNote } from './ModNote'
+import './missionList.css'
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Text, Button, Badge, Tooltip, tokens } from '@fluentui/react-components'
@@ -83,6 +85,7 @@ function MissionCardShell({ fullPath, inGroup, selected, onSelect, onNavigate, c
   return (
     <div
       className={inGroup ? styles.innerCard : styles.card}
+      data-mission-card=""
       id={`mission-item-${encodeURIComponent(fullPath)}`}
       onClick={(e) => { onSelect?.(fullPath, e) }}
       onDoubleClick={onNavigate ? (e) => { if (!e.ctrlKey && !e.shiftKey) onNavigate(fullPath) } : undefined}
@@ -165,7 +168,7 @@ export function FolderCard({ name, fullPath, onNavigate, isWorkshop, workshopDet
 
   return (
     <MissionCardShell fullPath={fullPath} inGroup={inGroup} selected={selected} onSelect={onSelect} onNavigate={onNavigate}>
-      <div className={styles.cardHeader}>
+      <div className={styles.cardHeader} data-mission-name="">
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
           <Folder24Regular />
           <Text size="small" weight="semibold" className={styles.fileName}>{name}</Text>
@@ -181,10 +184,11 @@ export function FolderCard({ name, fullPath, onNavigate, isWorkshop, workshopDet
       {showWorkshopInfo && (
         <WorkshopInfoBlock name={name} modKey={modKey} workshopDetail={workshopDetail} cloudInfo={cloudInfo} />
       )}
-      <div className={styles.buttonRow}>
+      <div className={styles.buttonRow} data-mission-actions="">
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginRight: 'auto' }}>
           <WorkshopBadges show={showWorkshopInfo} workshopDetail={workshopDetail} cloudInfo={cloudInfo} hasUpdate={hasUpdate} />
         </div>
+        <ModNote fullPath={fullPath} folder />
         <Tooltip content={t('mods.openContainingFolder')} relationship="label">
           <Button size="small" icon={<FolderOpen24Regular />} appearance="subtle" onClick={(e) => { e.stopPropagation(); onOpenLocation?.(fullPath) }} />
         </Tooltip>
@@ -204,7 +208,7 @@ export function FileCard({ name, fullPath, isBanned, onToggle, isWorkshop, hasUp
   const showWorkshopInfo = isWorkshop && !inGroup
   return (
     <MissionCardShell fullPath={fullPath} inGroup={inGroup} selected={selected} onSelect={onSelect}>
-      <div className={styles.cardHeader}>
+      <div className={styles.cardHeader} data-mission-name="">
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
           <Document24Regular />
           <Text size="small" weight="semibold" className={styles.fileName}>{name}</Text>
@@ -213,7 +217,7 @@ export function FileCard({ name, fullPath, isBanned, onToggle, isWorkshop, hasUp
       {showWorkshopInfo && (
         <WorkshopInfoBlock name={name} modKey={modKey} workshopDetail={workshopDetail} cloudInfo={cloudInfo} />
       )}
-      <div className={styles.buttonRow}>
+      <div className={styles.buttonRow} data-mission-actions="">
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginRight: 'auto' }}>
           <WorkshopBadges
             show={showWorkshopInfo}
@@ -229,6 +233,7 @@ export function FileCard({ name, fullPath, isBanned, onToggle, isWorkshop, hasUp
             trailing={!inGroup && hasUpdate && !(workshopDetail?.version && cloudInfo?.latestVersion) ? <Badge appearance="filled" color="warning" size="small">{t('mods.hasUpdate')}</Badge> : null}
           />
         </div>
+        <ModNote fullPath={fullPath} />
         <Tooltip content={t('mods.openContainingFolder')} relationship="label">
           <Button size="small" icon={<FolderOpen24Regular />} appearance="subtle" onClick={(e) => { e.stopPropagation(); onOpenLocation?.(fullPath) }} />
         </Tooltip>
@@ -272,7 +277,7 @@ export function ModGroupCard({ modKey, items, children, workshopDetail, cloudInf
       <div className={styles.groupInnerGrid} style={{ gridTemplateColumns: `repeat(${itemsPerRow}, minmax(0, 1fr))` }}>
         {children}
       </div>
-      <div className={styles.buttonRow}>
+      <div className={styles.buttonRow} data-mission-actions="">
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginRight: 'auto' }}>
           <WorkshopBadges
             workshopDetail={workshopDetail}

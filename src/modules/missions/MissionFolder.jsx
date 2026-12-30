@@ -42,7 +42,7 @@ function safeCheckOverwrite(args) {
   })
 }
 
-export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
+export function MissionFolder({ list = false, config, subfolder, onUninstall, focusModKey }) {
   const styles = useMissionStyles()
   const { t, i18n } = useTranslation()
   const isZh = (i18n.language || '').toLowerCase().startsWith('zh')
@@ -434,7 +434,7 @@ export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
           <Button size="small" icon={<ArrowClockwise24Regular />} appearance="subtle" onClick={refresh} disabled={!currentDir || loading} />
           <Button size="small" icon={<Pause24Regular />} appearance="subtle" onClick={() => handleBatchToggle(true)} disabled={!currentDir || loading} title={t('mods.disableAll')} />
           <Button size="small" icon={<Play24Regular />} appearance="subtle" onClick={() => handleBatchToggle(false)} disabled={!currentDir || loading} title={t('mods.enableAll')} />
-          <ItemsPerRowControl value={itemsPerRow} onChange={handleItemsPerRowChange} disabled={!currentDir || loading} />
+          {!list && <ItemsPerRowControl value={itemsPerRow} onChange={handleItemsPerRowChange} disabled={!currentDir || loading} />}
         </div>
 
         <Text size="small" className={styles.pathText} title={currentDir}>
@@ -489,7 +489,7 @@ export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
         }
 
         return (
-          <div className={styles.grid} style={{ gridTemplateColumns: `repeat(${itemsPerRow}, minmax(0, 1fr))` }}>
+          <div className={styles.grid} data-mission-list={list || undefined} style={{ gridTemplateColumns: `repeat(${list ? 1 : itemsPerRow}, minmax(0, 1fr))` }}>
             {files.map((f, i) => {
               const mk = resolveModKey(f.name)
               const grouped = mk && (keyCount.get(mk) || 0) >= 2
@@ -508,7 +508,7 @@ export function MissionFolder({ config, subfolder, onUninstall, focusModKey }) {
                   workshopDetail={modDetails.get(mk)}
                   cloudInfo={cloudInfo.get(mk)}
                   hasUpdate={updates.has(mk)}
-                  itemsPerRow={itemsPerRow}
+                  itemsPerRow={list ? 1 : itemsPerRow}
                   onViewDetail={handleViewDetail}
                   onUpdate={handleUpdate}
                   onUninstall={onUninstall}

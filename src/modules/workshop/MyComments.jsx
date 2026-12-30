@@ -1,3 +1,4 @@
+import { classifyPost, filterGame } from './gameFilter'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -80,7 +81,7 @@ const useStyles = makeStyles({
  * 本人发出的模组评论（含楼中楼），按 created_at 倒序；
  * 点击跳转打开对应模组详情，并定位到该评论（楼中楼会展开并滚动到目标回复）。
  */
-export function MyComments({ userId, isLoggedIn, onOpenModComment, active = true }) {
+export function MyComments({ game = 'all', userId, isLoggedIn, onOpenModComment, active = true }) {
   const { t } = useTranslation()
   const styles = useStyles()
 
@@ -192,6 +193,7 @@ export function MyComments({ userId, isLoggedIn, onOpenModComment, active = true
     </Card>
   )
 
+  const visibleComments = filterGame(comments, game, c => classifyPost(c.mod_name, c.text))
   return (
     <div className={styles.root}>
       <div className={styles.toolbar}>
@@ -215,7 +217,8 @@ export function MyComments({ userId, isLoggedIn, onOpenModComment, active = true
       ) : (
         <>
           <div className={styles.list}>
-            {comments.map(renderCard)}
+            {visibleComments.length === 0 && <EmptyState title={t('workshop.gameEmpty')} />}
+            {visibleComments.map(renderCard)}
           </div>
           {comments.length < total && (
             <Button

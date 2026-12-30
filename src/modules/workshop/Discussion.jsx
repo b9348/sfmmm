@@ -1,3 +1,4 @@
+import { classifyPost, filterGame } from './gameFilter'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   Spinner,
@@ -90,7 +91,7 @@ function isNewestFeed(page, keyword, sortBy, sortOrder) {
  * 「已看基线」更新的帖子就回调（由 Workshop 在「讨论区」页签上点蓝点提示）。
  * 只在未展示讨论区时回调，避免用户已经切进来才到达的刷新结果又把蓝点点回去。
  */
-export function Discussion({ active = true, onNewContent, onDetailOpenChange }) {
+export function Discussion({ game = 'all', list = false, active = true, onNewContent, onDetailOpenChange }) {
   const { t } = useTranslation()
   const styles = useStyles()
   const { user, isLoggedIn } = useAuth()
@@ -767,6 +768,7 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
     )
   }
 
+  const visiblePosts = filterGame(discussions, game, d => classifyPost(d.title, d.content))
   const totalPages = Math.ceil(total / 20)
 
   return (
@@ -800,7 +802,7 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
           setPage(1)
           fetchList(1, search, sortBy, v, { force: true })
         }}
-        itemsPerRow={itemsPerRow}
+        itemsPerRow={list ? undefined : itemsPerRow}
         onItemsPerRowChange={handleItemsPerRowChange}
       />
 
@@ -819,9 +821,11 @@ export function Discussion({ active = true, onNewContent, onDetailOpenChange }) 
                 />
               ) : (
                 <>
-                  <div ref={gridRef} className={styles.grid} style={{ gridTemplateColumns: `repeat(${gridColumns}, 1fr)` }}>
-                    {discussions.map(d => (
+                  {visiblePosts.length === 0 && <EmptyState title={t('workshop.gameEmpty')} />}
+                  <div ref={gridRef} className={styles.grid} style={{ gridTemplateColumns: `repeat(${list ? 1 : gridColumns}, minmax(0, 1fr))` }}>
+                    {visiblePosts.map(d => (
                       <DiscussionCard
+                        list={list}
                         key={d.id}
                         discussion={d}
                         onMouseEnter={() => handleCardMouseEnter(d)}
