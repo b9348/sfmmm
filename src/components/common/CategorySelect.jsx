@@ -29,11 +29,13 @@ const useStyles = makeStyles({
  * @param {string} value          - 当前分类；'' 表示「全部」（仅 includeAll 时有意义）
  * @param {(v:string)=>void} onChange - 选择回调
  * @param {boolean} includeAll    - 是否提供「全部分类」选项
+ * @param {string[]} categories   - 可选择的分类，默认显示全部
  */
 export function CategorySelect({
   value = '',
   onChange,
   includeAll = false,
+  categories = CATEGORY_VALUES,
   size = 'small',
   disabled = false,
   className,
@@ -73,7 +75,7 @@ export function CategorySelect({
       {includeAll && (
         <Option value="" text={labelOf('')}>{renderContent('', styles.option)}</Option>
       )}
-      {CATEGORY_VALUES.map((category) => (
+      {categories.map((category) => (
         <Option key={category} value={category} text={labelOf(category)}>
           {renderContent(category, styles.option)}
         </Option>

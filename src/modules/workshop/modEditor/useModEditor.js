@@ -8,11 +8,12 @@ import { selectModFiles, selectModFolders } from '../../../hooks/useFileSelectio
 import { runReplaceFlow } from '../runReplaceFlow'
 import { compareSemver, applyPublishedVersions } from '../modDetail/modFileUtils'
 import { getGamePath } from '../../../services/dbHelper'
-import { localizeError } from '../../../services/appError'
+import { localizeError, reportError } from '../../../services/appError'
 import { LANGUAGES } from '../../../i18n/languages'
 import { MAX_PLAIN_MOD_FILE_BYTES } from '../../../services/modFileLimits'
 import { isValidVersion } from '../../../utils/version'
-import { isSfmOnlyChange } from '../../../utils/modEditorChange'
+import { isGameOnlyChange } from '../../../utils/modEditorChange'
+import { readModGame, rememberModGame } from './modGame'
 import JSZip from 'jszip'
 
 // 与 Rust 端 is_valid_version 同一口径（版本号会拼进远端对象路径）
@@ -110,8 +111,9 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
   const [modKey, setModKey] = useState(isEdit ? (initialMod.mod_key || '') : '')
   const [category, setCategory] = useState(isEdit ? (initialMod.category || 'v1') : 'v1')
   const [isOriginal, setIsOriginal] = useState(isEdit ? !!initialMod.is_original : false)
-  // SFM 内容标记：默认是 SFM 内容（is_sfm=true）；非 SFM 内容由发布者在页面勾选「非sfm内容」；编辑沿用库里的值
-  const [isSfm, setIsSfm] = useState(isEdit ? initialMod.is_sfm !== false : true)
+  const [initialGame] = useState(() => readModGame(initialMod))
+  const [game, setGame] = useState(initialGame)
+  const isSfm = game === 'sfm'
   const [translations, setTranslations] = useState(() => initial.translations)
   // 异步构建回调里判断语言是否已被删除；直接读 state 会拿到闭包旧值。
   const translationsRef = useRef(translations)
@@ -483,8 +485,10 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
 
   // 类型切换会改变条目路径的归一规则与安装端落盘方式：
   // 已构建产物与本地草稿都作废，强制作者重新选择并重新构建。
-  const handleSetCategory = useCallback((next) => {
+  const setGameAndCategory = useCallback((nextGame, next) => {
+    setGame(nextGame)
     if (next === category) return
+    setModFiles({})
     setPatchDrafts({})
     setDraftDirtyLangs({})
     setEmptyPatchLangs({})
@@ -568,6 +572,16 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
     setProgressSpeed(0)
   }
 
+  // 本地偏好写入失败不能让已经成功的发布进入重试或图片回滚流程。
+  function saveGamePreference(id) {
+    if (!canEditModInfo || game === initialGame) return
+    try {
+      rememberModGame(id, game)
+    } catch (e) {
+      reportError(e, { title: t('workshop.gameLocalError') })
+    }
+  }
+
   const handleSubmit = async () => {
     if (!isEdit && !modKey.trim()) {
       setError(t('workshop.modIdEmpty'))
@@ -596,6 +610,7 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
         }
         const createResult = await createMod({ author_id: user.user_id, mod_key: newModKey, translations: emptyInstructionsTranslations, category, is_original: isOriginal, is_sfm: isSfm })
         const newModId = createResult.data.mod_id
+        saveGamePreference(newModId)
 
         // 3. 上传 mod 文件（所有 category 统一走 runReplaceFlow 的"压缩+上传+进度+错误收集"流程）
         const fileLangs = Object.keys(modFiles).filter(lang => modFiles[lang] && modFiles[lang].length > 0)
@@ -705,7 +720,7 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
         }
       }
 
-      // 仅改「sfm内容」时走轻量保存：不碰文件和翻译，避免自动清单自愈/发布刷新 updated_at。
+      // 仅改游戏时走轻量保存，两种非 SFM 游戏之间切换无需写入服务端。
       // 有任何待处理文件改动或工作区草稿时必须走完整保存，不能静默丢弃。
       if (isEdit) {
         const hasPendingFileChanges =
@@ -722,23 +737,27 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
           || Object.keys(existingFiles).some(lang =>
             !!localStorage.getItem(modEditWorkspaceKey(user?.user_id || 0, initialMod.id, lang))
           )
-        if (!hasPendingFileChanges && isSfmOnlyChange({
+        if (canEditModInfo && !hasPendingFileChanges && isGameOnlyChange({
           initialMod,
           initialTranslations: initial.translations,
           initialPermissions: initial.permissions,
           modKey: newModKey,
           category,
           isOriginal,
-          isSfm,
+          initialGame,
+          game,
           translations,
           permissions,
         })) {
-          await updateMod({
-            author_id: user?.user_id || 0,
-            mod_id: initialMod.id,
-            is_sfm: isSfm,
-            force: !!import.meta.env.DEV,
-          })
+          if (isSfm !== (initialMod.is_sfm !== false)) {
+            await updateMod({
+              author_id: user?.user_id || 0,
+              mod_id: initialMod.id,
+              is_sfm: isSfm,
+              force: !!import.meta.env.DEV,
+            })
+          }
+          saveGamePreference(initialMod.id)
           onUpdated()
           onClose()
           return
@@ -1164,6 +1183,7 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
         deleteUploadedImages(uploaded)
         throw e
       }
+      saveGamePreference(initialMod.id)
       cleanupImages()
 
       // 5. 保存权限设置
@@ -1306,9 +1326,8 @@ export function useModEditor({ mode, initialMod, onClose, onCreated, onUpdated, 
     isEdit,
     modId: initialMod?.id || 0,
     modKey, setModKey,
-    category, setCategory: handleSetCategory,
+    game, category, setGameAndCategory,
     isOriginal, setIsOriginal,
-    isSfm, setIsSfm,
     translations, langList, availableLangs,
     addLang, setAddLang,
     permissions, setPermissions,
